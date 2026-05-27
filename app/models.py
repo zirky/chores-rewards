@@ -23,36 +23,36 @@ class ChildCreate(BaseModel):
     payout_method: str = "voucher"
     ln_address: Optional[str] = None
 
-class ChildOut(BaseModel):
+class ChildResponse(BaseModel):
     id: int
     name: str
     active: bool
     payout_method: str
-    ln_address: Optional[str]
+    ln_address: Optional[str] = None
 
 
 # --- Tasks ---
 
 class TaskCreate(BaseModel):
     title: str
-    reward_sats: int = Field(gt=0)
+    reward_czk: float = Field(gt=0, description="Odměna v CZK (např. 5.00)")
     sort_order: int = 0
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
-    reward_sats: Optional[int] = Field(default=None, gt=0)
+    reward_czk: Optional[float] = Field(default=None, gt=0)
     active: Optional[bool] = None
     sort_order: Optional[int] = None
 
-class TaskOut(BaseModel):
+class TaskResponse(BaseModel):
     id: int
     title: str
-    reward_sats: int
+    reward_czk: float
     active: bool
     sort_order: int
 
 
-# --- Task Completions ---
+# --- Completions ---
 
 class CompletionCreate(BaseModel):
     child_id: int
@@ -61,26 +61,36 @@ class CompletionCreate(BaseModel):
 class CompletionReview(BaseModel):
     note: Optional[str] = None
 
-class CompletionOut(BaseModel):
+class CompletionResponse(BaseModel):
     id: int
     child_id: int
     task_id: int
     task_title: Optional[str] = None
+    reward_czk: Optional[float] = None
     reward_sats: Optional[int] = None
+    rate_czk_per_btc: Optional[float] = None
     week_key: str
     status: str
     submitted_at: str
-    reviewed_at: Optional[str]
-    review_note: Optional[str]
+    reviewed_at: Optional[str] = None
+    review_note: Optional[str] = None
 
 
 # --- Settlements ---
 
-class SettlementOut(BaseModel):
-    id: Optional[int]
+class SettlementResponse(BaseModel):
+    id: Optional[int] = None
     child_id: int
     week_key: str
     total_sats: int
+    total_czk: float
     status: str
     voucher_url: Optional[str] = None
     paid_at: Optional[str] = None
+
+
+# --- CoinGecko ---
+
+class RateResponse(BaseModel):
+    rate_czk_per_btc: float
+    source: str  # 'cache' nebo 'coingecko'
