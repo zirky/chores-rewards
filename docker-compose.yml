@@ -1,0 +1,9 @@
+services:
+  chores-app:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data    # SQLite soubor přežije restart
+    env_file: .env
+    restart: unless-stopped
