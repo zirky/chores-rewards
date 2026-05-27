@@ -1,12 +1,14 @@
 import httpx
 import logging
-from datetime import datetime, timedelta
-from app.database import get_db
+import aiosqlite
+import os
+from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-COINGECKO_URL = "https://api.coingecko.com/api/v3/simple/price"
-CACHE_TTL_MINUTES = 60  # kurz cachovat 1 hodinu
+COINGECKO_URL    = "https://api.coingecko.com/api/v3/simple/price"
+CACHE_TTL_MINUTES = 60
+DB_PATH          = os.getenv("DB_PATH", "/app/data/chores.db")
 
 
 async def get_btc_czk_rate() -> float:
@@ -15,13 +17,15 @@ async def get_btc_czk_rate() -> float:
     Nejdříve zkusí cache v DB (platnou max 60 minut),
     při vypršení nebo chybě zavolá CoinGecko API.
     """
-    async with get_db() as db:
-        # Zkontroluj cache
-        cutoff = (datetime.utcnow() - timedelta(minutes=CACHE_TTL_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
-        row = await db.execute_fetchone(
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=CACHE_TTL_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
             "SELECT rate_czk FROM btc_rate_cache WHERE fetched_at >= ? ORDER BY fetched_at DESC LIMIT 1",
             (cutoff,)
-        )
+        ) as cur:
+            row = await cur.fetchone()
         if row:
             logger.info(f"BTC/CZK kurz z cache: {row['rate_czk']}")
             return float(row["rate_czk"])
@@ -37,8 +41,7 @@ async def get_btc_czk_rate() -> float:
             data = resp.json()
             rate = float(data["bitcoin"]["czk"])
 
-        # Ulož do cache
-        async with get_db() as db:
+        async with aiosqlite.connect(DB_PATH) as db:
             await db.execute(
                 "INSERT INTO btc_rate_cache (rate_czk) VALUES (?)",
                 (rate,)
@@ -50,13 +53,15 @@ async def get_btc_czk_rate() -> float:
 
     except Exception as e:
         logger.error(f"CoinGecko API chyba: {e}")
-        # Fallback: použij poslední známý kurz z DB i když vypršel
-        async with get_db() as db:
-            row = await db.execute_fetchone(
+        # Fallback: použij poslední známý kurz i když vypršel
+        async with aiosqlite.connect(DB_PATH) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
                 "SELECT rate_czk FROM btc_rate_cache ORDER BY fetched_at DESC LIMIT 1"
-            )
+            ) as cur:
+                row = await cur.fetchone()
             if row:
-                logger.warning(f"Používám zastaralý kurz jako fallback: {row['rate_czk']}")
+                logger.warning(f"Fallback kurz: {row['rate_czk']}")
                 return float(row["rate_czk"])
         raise RuntimeError("Nepodařilo se získat BTC/CZK kurz a cache je prázdná")
 
@@ -65,9 +70,8 @@ def czk_to_sats(czk_amount: float, rate_czk_per_btc: float) -> int:
     """
     Přepočítá CZK na satoshi.
     1 BTC = 100_000_000 sats
-    sats = (czk / rate) * 100_000_000
     """
     if rate_czk_per_btc <= 0:
         raise ValueError("Neplatný kurz BTC/CZK")
     sats = (czk_amount / rate_czk_per_btc) * 100_000_000
-    return max(1, round(sats))  # minimálně 1 sat
+    return max(1, round(sats))
