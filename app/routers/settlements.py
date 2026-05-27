@@ -1,159 +1,171 @@
 import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from aiosqlite import Connection
 
 from app.database import get_db
-from app.models import SettlementOut
+from app.models import SettlementResponse, RateResponse
 from app.auth import require_parent
+from app.coingecko import get_btc_czk_rate
 
 router = APIRouter()
 
-LNBITS_URL      = os.getenv("LNBITS_URL", "")
+LNBITS_URL       = os.getenv("LNBITS_URL", "")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
-@router.get("/{week_key}", response_model=SettlementOut, summary="Souhrn týdne (rodič)")
+@router.get("/rate", response_model=RateResponse, summary="Aktuální BTC/CZK kurz")
+async def current_rate():
+    """Vrátí aktuální BTC/CZK kurz (z cache nebo CoinGecko)."""
+    try:
+        rate = await get_btc_czk_rate()
+        return {"rate_czk_per_btc": rate, "source": "coingecko"}
+    except Exception as e:
+        raise HTTPException(503, f"Kurz nedostupný: {e}")
+
+
+@router.get("/{week_key}", response_model=SettlementResponse,
+            summary="Souhrn týdne (rodič)",
+            dependencies=[Depends(require_parent)])
 async def get_settlement(
     week_key: str,
     child_id: int,
-    token: str = Depends(require_parent),
-    db: Connection = Depends(get_db),
+    db=Depends(get_db)
 ):
-    # Spočítej potenciální odměnu ze schválených, nevyplacených splnění
+    # Součet schválených a nevyáplacených odměn
     async with db.execute(
         """
-        SELECT COALESCE(SUM(t.reward_sats), 0) as total
-        FROM task_completions tc
-        JOIN tasks t ON t.id = tc.task_id
-        WHERE tc.child_id=? AND tc.week_key=? AND tc.status='approved'
+        SELECT
+            COALESCE(SUM(reward_sats), 0) AS total_sats,
+            COALESCE(SUM(reward_czk), 0)  AS total_czk
+        FROM task_completions
+        WHERE child_id=? AND week_key=? AND status IN ('approved', 'settled')
         """,
-        (child_id, week_key),
+        (child_id, week_key)
     ) as cur:
-        row = await cur.fetchone()
-    total_sats = row["total"]
+        totals = await cur.fetchone()
 
-    # Zkontroluj, zda settlement již existuje
+    # Existující settlement záznam (pokud už byl vyplacen)
     async with db.execute(
         "SELECT * FROM weekly_settlements WHERE child_id=? AND week_key=?",
-        (child_id, week_key),
+        (child_id, week_key)
     ) as cur:
         settlement = await cur.fetchone()
 
     if settlement:
-        return SettlementOut(
-            id=settlement["id"],
-            child_id=child_id,
-            week_key=week_key,
-            total_sats=settlement["total_sats"],
-            status=settlement["status"],
-            voucher_url=settlement["voucher_url"],
-            paid_at=settlement["paid_at"],
-        )
+        return dict(settlement)
 
-    return SettlementOut(
-        id=None,
-        child_id=child_id,
-        week_key=week_key,
-        total_sats=total_sats,
-        status="open",
-    )
+    return {
+        "id": None,
+        "child_id": child_id,
+        "week_key": week_key,
+        "total_sats": totals["total_sats"] or 0,
+        "total_czk": round(totals["total_czk"] or 0, 2),
+        "status": "open",
+        "voucher_url": None,
+        "paid_at": None
+    }
 
 
-@router.post("/{week_key}/pay", summary="Vyplatit týden – vygenerovat LNbits voucher (rodič)")
+@router.post("/{week_key}/pay", summary="Týenní výplata (rodič)",
+             dependencies=[Depends(require_parent)])
 async def pay_settlement(
     week_key: str,
     child_id: int,
-    token: str = Depends(require_parent),
-    db: Connection = Depends(get_db),
+    db=Depends(get_db)
 ):
-    # Ochrana před dvojím vyplacením
+    # Zkontroluj duplicitu
     async with db.execute(
-        "SELECT status FROM weekly_settlements WHERE child_id=? AND week_key=?",
-        (child_id, week_key),
+        "SELECT id, status FROM weekly_settlements WHERE child_id=? AND week_key=?",
+        (child_id, week_key)
     ) as cur:
         existing = await cur.fetchone()
-    if existing and existing["status"] == "paid":
-        raise HTTPException(status_code=400, detail="Tento týden již byl vyplacen.")
 
-    # Spočítej odměnu
+    if existing and existing["status"] == "paid":
+        raise HTTPException(400, "Tento týden byl již vyplacen")
+
+    # Spočítej nesettled odměny
     async with db.execute(
         """
-        SELECT tc.id, t.reward_sats
-        FROM task_completions tc
-        JOIN tasks t ON t.id = tc.task_id
-        WHERE tc.child_id=? AND tc.week_key=? AND tc.status='approved'
+        SELECT id, reward_sats, reward_czk
+        FROM task_completions
+        WHERE child_id=? AND week_key=? AND status='approved'
         """,
-        (child_id, week_key),
+        (child_id, week_key)
     ) as cur:
         completions = await cur.fetchall()
 
     if not completions:
-        raise HTTPException(status_code=400, detail="Žádné schválené splnění pro tento týden.")
+        raise HTTPException(400, "Žádné schválené odměny k vyplacení")
 
-    total_sats = sum(c["reward_sats"] for c in completions)
-    completion_ids = [c["id"] for c in completions]
+    total_sats = sum(c["reward_sats"] or 0 for c in completions)
+    total_czk  = sum(c["reward_czk"]  or 0 for c in completions)
 
-    # Načti jméno dítěte pro popis voucheru
-    async with db.execute("SELECT name FROM children WHERE id=?", (child_id,)) as cur:
-        child = await cur.fetchone()
-    child_name = child["name"] if child else f"child_{child_id}"
+    if total_sats <= 0:
+        raise HTTPException(400, "Total sats je 0 - nevíme kurz? Zkuste schválit úkoly znovu.")
 
-    # Vytvoř LNURL-withdraw voucher přes LNbits API
-    if not LNBITS_URL or not LNBITS_ADMIN_KEY:
-        raise HTTPException(status_code=500, detail="LNbits není nakonfigurován. Zkontroluj .env soubor.")
+    # Vytvoř LNbits LNURL-withdraw voucher
+    voucher_url = None
+    payout_ref  = None
 
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.post(
-                f"{LNBITS_URL}/withdraw/api/v1/links",
-                headers={"X-Api-Key": LNBITS_ADMIN_KEY},
-                json={
-                    "title": f"Odměna {child_name} {week_key}",
-                    "min_withdrawable": total_sats,
-                    "max_withdrawable": total_sats,
-                    "uses": 1,
-                    "wait_time": 1,
-                    "is_unique": True,
-                },
-            )
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Chyba při komunikaci s LNbits: {exc}")
+    if LNBITS_URL and LNBITS_ADMIN_KEY:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    f"{LNBITS_URL}/withdraw/api/v1/links",
+                    headers={"X-Api-Key": LNBITS_ADMIN_KEY},
+                    json={
+                        "title": f"Odměna {week_key}",
+                        "min_withdrawable": total_sats,
+                        "max_withdrawable": total_sats,
+                        "uses": 1,
+                        "wait_time": 1,
+                        "is_unique": True
+                    }
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                payout_ref  = data.get("id")
+                voucher_url = data.get("lnurl") or data.get("voucher_url")
+        except Exception as e:
+            raise HTTPException(502, f"LNbits chyba: {e}")
+    else:
+        voucher_url = f"LNBITS_NOT_CONFIGURED:{total_sats}sats"
 
-    lnurl       = data.get("lnurl") or data.get("id", "")
-    payout_ref  = data.get("id", "")
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     # Ulož settlement
-    await db.execute(
+    async with db.execute(
         """
-        INSERT INTO weekly_settlements (child_id, week_key, total_sats, status, payout_ref, voucher_url, paid_at)
-        VALUES (?, ?, ?, 'paid', ?, ?, datetime('now'))
+        INSERT INTO weekly_settlements
+            (child_id, week_key, total_sats, total_czk, status, payout_ref, voucher_url, paid_at)
+        VALUES (?, ?, ?, ?, 'paid', ?, ?, ?)
         ON CONFLICT(child_id, week_key) DO UPDATE SET
             status='paid', payout_ref=excluded.payout_ref,
             voucher_url=excluded.voucher_url, paid_at=excluded.paid_at
         """,
-        (child_id, week_key, total_sats, payout_ref, lnurl),
+        (child_id, week_key, total_sats, round(total_czk, 2), payout_ref, voucher_url, now)
+    ) as cur:
+        settlement_id = cur.lastrowid
+
+    # Oznacit completions jako settled
+    completion_ids = [c["id"] for c in completions]
+    placeholders = ",".join("?" * len(completion_ids))
+    await db.execute(
+        f"UPDATE task_completions SET status='settled', settled_at=? WHERE id IN ({placeholders})",
+        [now] + completion_ids
     )
-
-    # Označit splnění jako settled
-    for cid in completion_ids:
-        await db.execute(
-            "UPDATE task_completions SET status='settled', settled_at=datetime('now') WHERE id=?",
-            (cid,),
-        )
-
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('payout_sent', ?, ?)",
-        (child_id, f"{total_sats} sats / {week_key} / ref:{payout_ref}"),
+        (settlement_id, f"{total_sats} sats / {round(total_czk,2)} CZK")
     )
     await db.commit()
 
     return {
-        "status": "paid",
         "week_key": week_key,
+        "child_id": child_id,
         "total_sats": total_sats,
-        "voucher_url": lnurl,
-        "payout_ref": payout_ref,
+        "total_czk": round(total_czk, 2),
+        "status": "paid",
+        "voucher_url": voucher_url
     }
