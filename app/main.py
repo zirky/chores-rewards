@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from app.database import init_db
-from app.routers import auth, tasks, completions, settlements
+from app.routers import auth, tasks, completions, settlements, children
 
 
 @asynccontextmanager
@@ -15,7 +15,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Chores Rewards",
     description="Domácí checklist odměn pro děti s Lightning Network payoutem",
-    version="0.1.0",
+    version="0.1.1",
     lifespan=lifespan,
 )
 
@@ -28,6 +28,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router,        prefix="/api/auth",        tags=["auth"])
+app.include_router(children.router,    prefix="/api/children",    tags=["children"])
 app.include_router(tasks.router,       prefix="/api/tasks",       tags=["tasks"])
 app.include_router(completions.router, prefix="/api/completions", tags=["completions"])
 app.include_router(settlements.router, prefix="/api/settlements", tags=["settlements"])
@@ -35,4 +36,4 @@ app.include_router(settlements.router, prefix="/api/settlements", tags=["settlem
 
 @app.get("/")
 async def root():
-    return {"status": "ok", "app": "chores-rewards", "version": "0.1.0"}
+    return {"status": "ok", "app": "chores-rewards", "version": "0.1.1"}
