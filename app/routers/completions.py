@@ -9,13 +9,6 @@ from app.coingecko import get_btc_czk_rate, czk_to_sats
 router = APIRouter()
 
 
-def current_week_key() -> str:
-    """Vrátí aktuální ISO týden ve formátu 2026-W22."""
-    now = datetime.now(timezone.utc)
-    year, week, _ = now.isocalendar()
-    return f"{year}-W{week:02d}"
-
-
 @router.post("/", summary="Dítě nahlásí splnění úkolu")
 async def submit_completion(
     body: CompletionCreate,
@@ -34,17 +27,16 @@ async def submit_completion(
         if not await cur.fetchone():
             raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
 
-    week_key = current_week_key()
     async with db.execute(
         """
-        INSERT INTO task_completions (child_id, task_id, week_key, status)
-        VALUES (?, ?, ?, 'submitted')
+        INSERT INTO task_completions (child_id, task_id, status)
+        VALUES (?, ?, 'submitted')
         """,
-        (body.child_id, body.task_id, week_key)
+        (body.child_id, body.task_id)
     ) as cur:
         completion_id = cur.lastrowid
     await db.commit()
-    return {"id": completion_id, "status": "submitted", "week_key": week_key}
+    return {"id": completion_id, "status": "submitted"}
 
 
 @router.get("/pending", summary="Rodic: seznam čekajících na schválení",
@@ -53,7 +45,7 @@ async def get_pending(db=Depends(get_db)):
     async with db.execute(
         """
         SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
-               t.reward_czk, tc.week_key, tc.status, tc.submitted_at,
+               t.reward_czk, tc.status, tc.submitted_at,
                tc.reviewed_at, tc.review_note
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
