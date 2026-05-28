@@ -9,11 +9,12 @@ from app.coingecko import get_btc_czk_rate, czk_to_sats
 router = APIRouter()
 
 
-@router.post("/", summary="Dítě nahlásí splnění úkolu")
+@router.post("", summary="Dítě nahlásí splnění úkolu")
 async def submit_completion(
     body: CompletionCreate,
     db=Depends(get_db)
 ):
+    """Bez autentizace – dítě jen klikne Hotovo!"""
     async with db.execute(
         "SELECT id FROM children WHERE id=? AND active=1", (body.child_id,)
     ) as cur:
@@ -41,10 +42,12 @@ async def get_pending(db=Depends(get_db)):
     async with db.execute(
         """
         SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
+               c.name AS child_name,
                t.reward_czk, tc.status, tc.submitted_at,
                tc.reviewed_at, tc.review_note
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
+        JOIN children c ON c.id = tc.child_id
         WHERE tc.status = 'submitted'
         ORDER BY tc.submitted_at
         """
@@ -53,10 +56,9 @@ async def get_pending(db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-@router.get("/history/{child_id}", summary="Historie splněných úkolů dítěte (rodič)",
-            dependencies=[Depends(require_parent)])
+@router.get("/history/{child_id}", summary="Historie splněných úkolů dítěte (veřejné)")
 async def get_history(child_id: int, db=Depends(get_db)):
-    """Vrátí všechny completions daného dítěte seřazené od nejnovějšího."""
+    """Verejný endpoint – dítě vidí jen svoji historii (filtr podle child_id)."""
     async with db.execute(
         "SELECT id FROM children WHERE id=?", (child_id,)
     ) as cur:

@@ -15,13 +15,15 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Chores Rewards",
     description="Domácí checklist odměn pro děti s Lightning Network payoutem",
-    version="0.1.1",
+    version="0.1.2",
     lifespan=lifespan,
+    # Vypnout automatický trailing-slash redirect – způsobuje CORS preflight fail
+    redirect_slashes=False,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Pro MVP lokální síť – zpřísnit v produkci
+    allow_origins=["*"],  # Pro MVP lokální síť – zpzřínit v produkci
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -36,4 +38,4 @@ app.include_router(settlements.router, prefix="/api/settlements", tags=["settlem
 
 @app.get("/")
 async def root():
-    return {"status": "ok", "app": "chores-rewards", "version": "0.1.1"}
+    return {"status": "ok", "app": "chores-rewards", "version": "0.1.2"}
