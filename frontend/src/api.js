@@ -1,6 +1,6 @@
 const BASE = import.meta.env.VITE_API_URL || ''
 
-// ── Auth ─────────────────────────────────────────────────────────────────────
+// ── Auth ────────────────────────────────────────────────────────────────────
 
 export async function parentLogin(pin) {
   const r = await fetch(`${BASE}/api/auth/login`, {
@@ -23,7 +23,7 @@ function authHeaders() {
     : { 'Content-Type': 'application/json' }
 }
 
-// ── Tasks ────────────────────────────────────────────────────────────────────
+// ── Tasks ───────────────────────────────────────────────────────────────────
 
 export async function getTasks() {
   const r = await fetch(`${BASE}/api/tasks`)
@@ -31,7 +31,7 @@ export async function getTasks() {
   return r.json()
 }
 
-// ── Completions ──────────────────────────────────────────────────────────────
+// ── Completions ─────────────────────────────────────────────────────────────
 
 export async function submitCompletion(childId, taskId) {
   const r = await fetch(`${BASE}/api/completions`, {
@@ -58,11 +58,11 @@ export async function getHistory(childId) {
   return r.json()
 }
 
-export async function approveCompletion(id) {
+export async function approveCompletion(id, note = '') {
   const r = await fetch(`${BASE}/api/completions/${id}/approve`, {
     method: 'PATCH',
     headers: authHeaders(),
-    body: JSON.stringify({})
+    body: JSON.stringify({ note })
   })
   if (!r.ok) {
     const err = await r.json().catch(() => ({}))
@@ -84,7 +84,7 @@ export async function rejectCompletion(id, note = '') {
   return r.json()
 }
 
-// ── Children ──────────────────────────────────────────────────────────────────
+// ── Children ────────────────────────────────────────────────────────────────
 
 export async function getChildren() {
   const r = await fetch(`${BASE}/api/children`, { headers: authHeaders() })
@@ -130,7 +130,7 @@ export async function deactivateChild(childId) {
   return r.json()
 }
 
-// ── Payouts / Settlements ────────────────────────────────────────────────────
+// ── Settlements / Payouts ──────────────────────────────────────────────────
 
 export async function getBalance(childId) {
   const r = await fetch(`${BASE}/api/settlements/balance/${childId}`, { headers: authHeaders() })
@@ -150,13 +150,28 @@ export async function payChild(childId) {
   return r.json()
 }
 
+export async function getPayoutStatus(payoutId) {
+  const r = await fetch(`${BASE}/api/settlements/status/${payoutId}`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getPayoutStatus selhal')
+  return r.json()
+}
+
+export async function getVoucherQr(payoutId) {
+  const r = await fetch(`${BASE}/api/settlements/voucher-qr/${payoutId}`, { headers: authHeaders() })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'getVoucherQr selhal')
+  }
+  return r.json()
+}
+
 export async function getPayoutHistory(childId) {
   const r = await fetch(`${BASE}/api/settlements/history/${childId}`, { headers: authHeaders() })
   if (!r.ok) throw new Error('getPayoutHistory selhal')
   return r.json()
 }
 
-// ── Rate ──────────────────────────────────────────────────────────────────────
+// ── Rate ────────────────────────────────────────────────────────────────────
 
 export async function getRate() {
   const r = await fetch(`${BASE}/api/settlements/rate`)
