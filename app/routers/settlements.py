@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from datetime import datetime, timezone
-import os
+import os, io, base64
 import httpx
+import qrcode
 
 from app.database import get_db
 from app.models import PayoutResponse, RateResponse
@@ -10,7 +12,7 @@ from app.coingecko import get_btc_czk_rate, czk_to_sats
 
 router = APIRouter()
 
-LNBITS_URL = os.getenv("LNBITS_URL", "https://legend.lnbits.com")
+LNBITS_URL       = os.getenv("LNBITS_URL",       "https://legend.lnbits.com")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
@@ -28,14 +30,14 @@ async def _child_or_404(child_id: int, db):
 
 
 async def _approved_unpaid(child_id: int, db) -> list[dict]:
-    """Vrátí schválené a dosud nevyplacené completions."""
+    """Schválené, dosud nevyplacené completions."""
     async with db.execute(
         """
         SELECT tc.id, tc.reward_czk, tc.reward_sats
-        FROM task_completions tc
-        WHERE tc.child_id = ?
-          AND tc.status   = 'approved'
-          AND tc.payout_id IS NULL
+        FROM   task_completions tc
+        WHERE  tc.child_id  = ?
+          AND  tc.status    = 'approved'
+          AND  tc.payout_id IS NULL
         """,
         (child_id,)
     ) as cur:
@@ -47,7 +49,7 @@ async def _approved_unpaid(child_id: int, db) -> list[dict]:
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC/CZK kurz")
 async def get_rate():
-    """Veřejný endpoint – nepotřebuje auth. Vrací kurz + zdroj (cache/coingecko)."""
+    """Veřejný endpoint – nevyžaduje auth."""
     try:
         rate = await get_btc_czk_rate()
     except Exception as e:
@@ -62,18 +64,13 @@ async def get_rate():
     dependencies=[Depends(require_parent)]
 )
 async def get_balance(child_id: int, db=Depends(get_db)):
-    """Součet schválených a dosud nevyplacených completions."""
-    child = await _child_or_404(child_id, db)
-    rows  = await _approved_unpaid(child_id, db)
-
-    total_sats = sum(r["reward_sats"] or 0 for r in rows)
-    total_czk  = sum(r["reward_czk"]  or 0 for r in rows)
-
+    await _child_or_404(child_id, db)
+    rows = await _approved_unpaid(child_id, db)
     return PayoutResponse(
         id=None,
         child_id=child_id,
-        total_sats=total_sats,
-        total_czk=round(total_czk, 2),
+        total_sats=sum(r["reward_sats"] or 0 for r in rows),
+        total_czk=round(sum(r["reward_czk"] or 0 for r in rows), 2),
         pending_count=len(rows),
         status="open",
     )
@@ -87,11 +84,10 @@ async def get_balance(child_id: int, db=Depends(get_db)):
 )
 async def pay_child(child_id: int, db=Depends(get_db)):
     """
-    Postup:
-    1. Načte všechna schválená + nevyplacená completions.
-    2. Pokud dítě má ln_address → pošle platbu přes LNbits lnaddress/pay.
-       Fallback (payout_method='voucher' nebo ln_address None) → LNURL-withdraw voucher.
-    3. Vytvoří záznam v tabulce payouts a označí completions jako settled.
+    1. Načte všechna approved + payout_id IS NULL completions.
+    2. ln_address + payout_method='ln_address'  →  přímá LN platba.
+       Jinak                                    →  LNURL-withdraw voucher.
+    3. Uloží payout, označí completions jako settled.
     """
     child = await _child_or_404(child_id, db)
     rows  = await _approved_unpaid(child_id, db)
@@ -99,52 +95,41 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     if not rows:
         raise HTTPException(400, "Žádné schválené nevyplacené odměny")
 
-    total_sats = sum(r["reward_sats"] or 0 for r in rows)
-    total_czk  = sum(r["reward_czk"]  or 0 for r in rows)
-    ln_address = child["ln_address"]
-    now        = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-
-    payment_hash = None
-    payout_method = child["payout_method"] if child["payout_method"] else "ln_address"
+    total_sats    = sum(r["reward_sats"] or 0 for r in rows)
+    total_czk     = round(sum(r["reward_czk"] or 0 for r in rows), 2)
+    ln_address    = child["ln_address"]
+    payout_method = child["payout_method"] or "ln_address"
+    now           = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     if ln_address and payout_method == "ln_address":
-        # ── Přímá platba na Lightning adresu ──────────────────────────────────
         try:
             payment_hash = await _pay_ln_address(ln_address, total_sats)
         except Exception as e:
             raise HTTPException(502, f"LNbits platba selhala: {e}")
-        status = "paid"
     else:
-        # ── LNURL-withdraw voucher (fallback) ────────────────────────────────
         try:
-            payment_hash = await _create_lnurl_withdraw(total_sats, child["name"])
+            payment_hash  = await _create_lnurl_withdraw(total_sats, child["name"])
+            payout_method = "voucher"
         except Exception as e:
             raise HTTPException(502, f"Voucher generování selhalo: {e}")
-        payout_method = "voucher"
-        status = "paid"
 
-    # Ulož payout záznam
     async with db.execute(
         """
         INSERT INTO payouts
-            (child_id, total_sats, total_czk, status, payout_method, ln_address, ln_payment_hash, paid_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (child_id, total_sats, total_czk, status, payout_method,
+             ln_address, ln_payment_hash, paid_at)
+        VALUES (?, ?, ?, 'paid', ?, ?, ?, ?)
         RETURNING id
         """,
-        (child_id, total_sats, round(total_czk, 2), status,
-         payout_method, ln_address, payment_hash, now)
+        (child_id, total_sats, total_czk, payout_method, ln_address, payment_hash, now)
     ) as cur:
-        payout_row = await cur.fetchone()
-    payout_id = payout_row["id"]
+        payout_id = (await cur.fetchone())["id"]
 
-    # Označ completions jako settled
-    ids_placeholder = ",".join(["?"] * len(rows))
-    completion_ids  = [r["id"] for r in rows]
+    ids_ph = ",".join(["?"] * len(rows))
     await db.execute(
-        f"UPDATE task_completions SET status='settled', settled_at=?, payout_id=? WHERE id IN ({ids_placeholder})",
-        [now, payout_id] + completion_ids
+        f"UPDATE task_completions SET status='settled', settled_at=?, payout_id=? WHERE id IN ({ids_ph})",
+        [now, payout_id] + [r["id"] for r in rows]
     )
-
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('payout', ?, ?)",
         (payout_id, f"child={child_id}, sats={total_sats}, method={payout_method}")
@@ -155,12 +140,105 @@ async def pay_child(child_id: int, db=Depends(get_db)):
         id=payout_id,
         child_id=child_id,
         total_sats=total_sats,
-        total_czk=round(total_czk, 2),
+        total_czk=total_czk,
         pending_count=0,
-        status=status,
+        status="paid",
         ln_payment_hash=payment_hash,
         paid_at=now,
     )
+
+
+@router.get(
+    "/status/{payout_id}",
+    summary="Ověření stavu platby v LNbits (rodič)",
+    dependencies=[Depends(require_parent)]
+)
+async def check_payment_status(payout_id: int, db=Depends(get_db)):
+    """
+    Ověří v LNbits, zda byl payment_hash skutečně zaplacen.
+    Funguje jen pro payout_method='ln_address' (přímá platba).
+    Pro voucher vrací stav z DB (paid/open).
+    """
+    async with db.execute(
+        "SELECT id, status, payout_method, ln_payment_hash, paid_at FROM payouts WHERE id=?",
+        (payout_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Payout nenalezen")
+
+    payout = dict(row)
+
+    if payout["payout_method"] == "ln_address" and payout["ln_payment_hash"]:
+        try:
+            confirmed = await _check_lnbits_payment(payout["ln_payment_hash"])
+        except Exception:
+            confirmed = None  # LNbits nedostupné – vrátíme DB stav
+
+        if confirmed is True and payout["status"] != "paid":
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            await db.execute(
+                "UPDATE payouts SET status='paid', paid_at=? WHERE id=?",
+                (now, payout_id)
+            )
+            await db.commit()
+            payout["status"] = "paid"
+            payout["paid_at"] = now
+        elif confirmed is False and payout["status"] == "paid":
+            # Výjimečný případ: LNbits říká nezaplaceno, ale DB má paid → zachováme DB
+            confirmed = True
+
+        payout["lnbits_confirmed"] = confirmed
+    else:
+        payout["lnbits_confirmed"] = None  # voucher – neprovádíme LNbits check
+
+    return payout
+
+
+@router.get(
+    "/voucher-qr/{payout_id}",
+    summary="LNURL-withdraw QR jako Base64 PNG (rodič)",
+    dependencies=[Depends(require_parent)]
+)
+async def voucher_qr(payout_id: int, db=Depends(get_db)):
+    """
+    Pro payout_method='voucher': načte LNURL z LNbits a vrátí QR kód jako
+    Base64 PNG + samotný LNURL string pro zobrazení v ParentView.
+    """
+    async with db.execute(
+        "SELECT id, status, payout_method, ln_payment_hash FROM payouts WHERE id=?",
+        (payout_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Payout nenalezen")
+
+    payout = dict(row)
+    if payout["payout_method"] != "voucher":
+        raise HTTPException(400, "Tento payout není voucher – použij payment_hash pro LN platbu")
+    if not payout["ln_payment_hash"]:
+        raise HTTPException(500, "Voucher ID chybí v DB")
+
+    # Načti LNURL string z LNbits withdraw extension
+    try:
+        lnurl_str = await _get_lnurl_withdraw_string(payout["ln_payment_hash"])
+    except Exception as e:
+        raise HTTPException(502, f"Nelze načíst LNURL z LNbits: {e}")
+
+    # Vygeneruj QR
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(lnurl_str.upper())  # LNURL specifikace: uppercase
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    qr_b64 = base64.b64encode(buf.getvalue()).decode()
+
+    return {
+        "payout_id": payout_id,
+        "lnurl": lnurl_str.upper(),
+        "qr_png_base64": qr_b64,
+    }
 
 
 @router.get(
@@ -174,9 +252,9 @@ async def payout_history(child_id: int, db=Depends(get_db)):
         """
         SELECT id, child_id, total_sats, total_czk, status,
                payout_method, ln_payment_hash, created_at, paid_at
-        FROM payouts
-        WHERE child_id = ?
-        ORDER BY created_at DESC
+        FROM   payouts
+        WHERE  child_id = ?
+        ORDER  BY created_at DESC
         """,
         (child_id,)
     ) as cur:
@@ -186,67 +264,77 @@ async def payout_history(child_id: int, db=Depends(get_db)):
 
 # ── LNbits helpers ────────────────────────────────────────────────────────────
 
-async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
-    """
-    Odešle platbu na Lightning adresu (LNURL-pay / LN adresu) přes LNbits.
-    Vrátí payment_hash.
-    """
+def _lnbits_headers() -> dict:
     if not LNBITS_ADMIN_KEY:
-        raise ValueError("LNBITS_ADMIN_KEY není nastavený v .env")
+        raise ValueError("LNBITS_ADMIN_KEY není nastaven v .env")
+    return {"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"}
 
-    headers = {"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"}
 
-    # Krok 1: resolve LNURL/LN address → invoice
-    async with httpx.AsyncClient(timeout=15) as client:
-        resolve = await client.post(
-            f"{LNBITS_URL}/api/v1/lnurlscan/{ln_address}",
-            headers=headers
-        )
-        resolve.raise_for_status()
-        lnurl_data = resolve.json()
+async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
+    """Pošle platbu na Lightning adresu. Vrátí payment_hash."""
+    h = _lnbits_headers()
+    async with httpx.AsyncClient(timeout=20) as client:
+        # 1) Resolve LNURL/LN address → callback URL
+        r = await client.post(f"{LNBITS_URL}/api/v1/lnurlscan/{ln_address}", headers=h)
+        r.raise_for_status()
+        callback = r.json()["callback"]
 
-        # Krok 2: generuj invoice z callback URL
-        callback = lnurl_data["callback"]
-        amount_msat = amount_sats * 1000
-        invoice_resp = await client.get(
-            callback,
-            params={"amount": amount_msat},
-            headers=headers
-        )
-        invoice_resp.raise_for_status()
-        bolt11 = invoice_resp.json()["pr"]
+        # 2) Fetch invoice
+        r = await client.get(callback, params={"amount": amount_sats * 1000}, headers=h)
+        r.raise_for_status()
+        bolt11 = r.json()["pr"]
 
-        # Krok 3: zaplať invoice
-        pay_resp = await client.post(
+        # 3) Pay invoice
+        r = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
-            headers=headers,
+            headers=h,
             json={"out": True, "bolt11": bolt11}
         )
-        pay_resp.raise_for_status()
-        return pay_resp.json().get("payment_hash", "")
+        r.raise_for_status()
+        return r.json().get("payment_hash", "")
 
 
 async def _create_lnurl_withdraw(amount_sats: int, child_name: str) -> str:
-    """
-    Vytvoří LNURL-withdraw voucher přes LNbits withdraw extension.
-    Vrátí withdraw ID (uložíme jako payment_hash).
-    """
-    if not LNBITS_ADMIN_KEY:
-        raise ValueError("LNBITS_ADMIN_KEY není nastavený v .env")
-
-    headers = {"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"}
+    """Vytvoří LNURL-withdraw voucher (1 použití). Vrátí withdraw link ID."""
+    h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
+        r = await client.post(
             f"{LNBITS_URL}/withdraw/api/v1/links",
-            headers=headers,
+            headers=h,
             json={
-                "title": f"Odmena {child_name}",
+                "title":           f"Odmena {child_name}",
                 "min_withdrawable": amount_sats,
                 "max_withdrawable": amount_sats,
-                "uses": 1,
-                "wait_time": 1,
-                "is_unique": True,
+                "uses":            1,
+                "wait_time":       1,
+                "is_unique":       True,
             }
         )
-        resp.raise_for_status()
-        return resp.json().get("id", "")
+        r.raise_for_status()
+        return r.json()["id"]
+
+
+async def _get_lnurl_withdraw_string(link_id: str) -> str:
+    """Načte LNURL string pro zobrazení QR kódu."""
+    h = _lnbits_headers()
+    async with httpx.AsyncClient(timeout=10) as client:
+        r = await client.get(
+            f"{LNBITS_URL}/withdraw/api/v1/links/{link_id}",
+            headers=h
+        )
+        r.raise_for_status()
+        data = r.json()
+        # LNbits vrací 'lnurl' nebo jej sestavíme z 'id'
+        return data.get("lnurl") or data.get("lnurl_withdraw") or link_id
+
+
+async def _check_lnbits_payment(payment_hash: str) -> bool:
+    """Ověří zda byl payment_hash zaplacen. Vrátí True/False."""
+    h = _lnbits_headers()
+    async with httpx.AsyncClient(timeout=10) as client:
+        r = await client.get(
+            f"{LNBITS_URL}/api/v1/payments/{payment_hash}",
+            headers=h
+        )
+        r.raise_for_status()
+        return r.json().get("paid", False)

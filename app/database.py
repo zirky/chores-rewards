@@ -1,13 +1,15 @@
 import aiosqlite
 import os
 
-DB_PATH = os.getenv("DB_PATH", "/app/data/chores.db")
+DB_PATH     = os.getenv("DB_PATH",     "/app/data/chores.db")
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "sql", "init.sql")
 
-# Migrace: příkazy přidané po v0.1 – bezpečně ignorovány pokud již existují
+# Migrace pro DB vytvořené před v0.2 (init.sql je již kompletní – tyto příkazy
+# jsou bezpečně ignorovány pokud sloupce / tabulka již existují).
 MIGRATIONS = [
-    # v0.2 – payout_id na task_completions, nová tabulka payouts
+    # v0.2 – pro starší DB bez payout_id na task_completions
     "ALTER TABLE task_completions ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
+    # v0.2 – pro starší DB bez tabulky payouts
     """
     CREATE TABLE IF NOT EXISTS payouts (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,16 +40,14 @@ async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("PRAGMA foreign_keys = ON")
 
-        # Základní schéma (CREATE TABLE IF NOT EXISTS – bezpečné opakování)
         with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
             schema = f.read()
         await db.executescript(schema)
 
-        # Migrace – každý příkaz spouštíme zvlášť a chybu "duplicate column" ignorujeme
         for sql in MIGRATIONS:
             try:
                 await db.execute(sql.strip())
             except Exception:
-                pass  # sloupec/tabulka již existuje – v pořádku
+                pass  # sloupec / tabulka již existuje – v pořádku
 
         await db.commit()
