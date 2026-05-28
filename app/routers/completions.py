@@ -14,7 +14,6 @@ async def submit_completion(
     body: CompletionCreate,
     db=Depends(get_db)
 ):
-    # Ověř, že dítě a úkol existují a úkol je aktivní
     async with db.execute(
         "SELECT id FROM children WHERE id=? AND active=1", (body.child_id,)
     ) as cur:
@@ -28,10 +27,7 @@ async def submit_completion(
             raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
 
     async with db.execute(
-        """
-        INSERT INTO task_completions (child_id, task_id, status)
-        VALUES (?, ?, 'submitted')
-        """,
+        "INSERT INTO task_completions (child_id, task_id, status) VALUES (?, ?, 'submitted')",
         (body.child_id, body.task_id)
     ) as cur:
         completion_id = cur.lastrowid
@@ -39,7 +35,7 @@ async def submit_completion(
     return {"id": completion_id, "status": "submitted"}
 
 
-@router.get("/pending", summary="Rodic: seznam čekajících na schválení",
+@router.get("/pending", summary="Rodič: seznam čekajících na schválení",
             dependencies=[Depends(require_parent)])
 async def get_pending(db=Depends(get_db)):
     async with db.execute(
@@ -57,14 +53,39 @@ async def get_pending(db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-@router.patch("/{completion_id}/approve", summary="Rodic: schválí úkol",
+@router.get("/history/{child_id}", summary="Historie splněných úkolů dítěte (rodič)",
+            dependencies=[Depends(require_parent)])
+async def get_history(child_id: int, db=Depends(get_db)):
+    """Vrátí všechny completions daného dítěte seřazené od nejnovějšího."""
+    async with db.execute(
+        "SELECT id FROM children WHERE id=?", (child_id,)
+    ) as cur:
+        if not await cur.fetchone():
+            raise HTTPException(404, "Dítě nenalezeno")
+
+    async with db.execute(
+        """
+        SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
+               tc.status, tc.reward_czk, tc.reward_sats, tc.rate_czk_per_btc,
+               tc.submitted_at, tc.reviewed_at, tc.review_note, tc.settled_at, tc.payout_id
+        FROM task_completions tc
+        JOIN tasks t ON t.id = tc.task_id
+        WHERE tc.child_id = ?
+        ORDER BY tc.submitted_at DESC
+        """,
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.patch("/{completion_id}/approve", summary="Rodič: schválí úkol",
               dependencies=[Depends(require_parent)])
 async def approve_completion(
     completion_id: int,
     body: CompletionReview,
     db=Depends(get_db)
 ):
-    # Načti completion a příslušný úkol
     async with db.execute(
         """
         SELECT tc.id, tc.status, t.reward_czk
@@ -79,9 +100,8 @@ async def approve_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze schválit - aktuální stav: {row['status']}")
+        raise HTTPException(400, f"Nelze schválit – aktuální stav: {row['status']}")
 
-    # Získej aktuální BTC/CZK kurz a přepočti na sats
     try:
         rate = await get_btc_czk_rate()
         reward_sats = czk_to_sats(row["reward_czk"], rate)
@@ -112,7 +132,7 @@ async def approve_completion(
     }
 
 
-@router.patch("/{completion_id}/reject", summary="Rodic: zamitne úkol",
+@router.patch("/{completion_id}/reject", summary="Rodič: zamítne úkol",
               dependencies=[Depends(require_parent)])
 async def reject_completion(
     completion_id: int,
@@ -127,7 +147,7 @@ async def reject_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze zamítnout - aktuální stav: {row['status']}")
+        raise HTTPException(400, f"Nelze zamítnout – aktuální stav: {row['status']}")
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     await db.execute(

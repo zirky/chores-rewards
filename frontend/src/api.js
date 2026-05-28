@@ -1,75 +1,165 @@
 const BASE = import.meta.env.VITE_API_URL || ''
 
+// ── Auth ─────────────────────────────────────────────────────────────────────
+
+export async function parentLogin(pin) {
+  const r = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin })
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'Login selhal')
+  }
+  const data = await r.json()
+  window.__parentToken = data.access_token
+  return data
+}
+
+function authHeaders() {
+  return window.__parentToken
+    ? { 'Authorization': `Bearer ${window.__parentToken}`, 'Content-Type': 'application/json' }
+    : { 'Content-Type': 'application/json' }
+}
+
+// ── Tasks ────────────────────────────────────────────────────────────────────
+
 export async function getTasks() {
-  const r = await fetch(`${BASE}/tasks`)
-  if (!r.ok) throw new Error('getTasks failed')
+  const r = await fetch(`${BASE}/api/tasks`)
+  if (!r.ok) throw new Error('getTasks selhal')
   return r.json()
 }
 
-export async function getCompletions(status = null) {
-  const url = status ? `${BASE}/completions?status=${status}` : `${BASE}/completions`
-  const r = await fetch(url)
-  if (!r.ok) throw new Error('getCompletions failed')
-  return r.json()
-}
+// ── Completions ──────────────────────────────────────────────────────────────
 
-export async function submitCompletion(taskId) {
-  const r = await fetch(`${BASE}/completions`, {
+export async function submitCompletion(childId, taskId) {
+  const r = await fetch(`${BASE}/api/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ task_id: taskId })
-  })
-  if (!r.ok) throw new Error('submitCompletion failed')
-  return r.json()
-}
-
-export async function approveCompletion(id, pin) {
-  const r = await fetch(`${BASE}/completions/${id}/approve`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pin })
+    body: JSON.stringify({ child_id: childId, task_id: taskId })
   })
   if (!r.ok) {
     const err = await r.json().catch(() => ({}))
-    throw new Error(err.detail || 'approveCompletion failed')
+    throw new Error(err.detail || 'submitCompletion selhal')
   }
   return r.json()
 }
 
-export async function rejectCompletion(id, pin) {
-  const r = await fetch(`${BASE}/completions/${id}/reject`, {
+export async function getPending() {
+  const r = await fetch(`${BASE}/api/completions/pending`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getPending selhal')
+  return r.json()
+}
+
+export async function getHistory(childId) {
+  const r = await fetch(`${BASE}/api/completions/history/${childId}`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getHistory selhal')
+  return r.json()
+}
+
+export async function approveCompletion(id) {
+  const r = await fetch(`${BASE}/api/completions/${id}/approve`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pin })
+    headers: authHeaders(),
+    body: JSON.stringify({})
   })
   if (!r.ok) {
     const err = await r.json().catch(() => ({}))
-    throw new Error(err.detail || 'rejectCompletion failed')
+    throw new Error(err.detail || 'approveCompletion selhal')
   }
   return r.json()
 }
 
-export async function getSettlements() {
-  const r = await fetch(`${BASE}/settlements`)
-  if (!r.ok) throw new Error('getSettlements failed')
+export async function rejectCompletion(id, note = '') {
+  const r = await fetch(`${BASE}/api/completions/${id}/reject`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify({ note })
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'rejectCompletion selhal')
+  }
   return r.json()
 }
 
-export async function createSettlement(pin) {
-  const r = await fetch(`${BASE}/settlements`, {
+// ── Children ──────────────────────────────────────────────────────────────────
+
+export async function getChildren() {
+  const r = await fetch(`${BASE}/api/children`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getChildren selhal')
+  return r.json()
+}
+
+export async function createChild(payload) {
+  const r = await fetch(`${BASE}/api/children`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pin })
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
   })
   if (!r.ok) {
     const err = await r.json().catch(() => ({}))
-    throw new Error(err.detail || 'createSettlement failed')
+    throw new Error(err.detail || 'createChild selhal')
   }
   return r.json()
 }
+
+export async function updateChild(childId, payload) {
+  const r = await fetch(`${BASE}/api/children/${childId}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'updateChild selhal')
+  }
+  return r.json()
+}
+
+export async function deactivateChild(childId) {
+  const r = await fetch(`${BASE}/api/children/${childId}/deactivate`, {
+    method: 'PATCH',
+    headers: authHeaders()
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'deactivateChild selhal')
+  }
+  return r.json()
+}
+
+// ── Payouts / Settlements ────────────────────────────────────────────────────
+
+export async function getBalance(childId) {
+  const r = await fetch(`${BASE}/api/settlements/balance/${childId}`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getBalance selhal')
+  return r.json()
+}
+
+export async function payChild(childId) {
+  const r = await fetch(`${BASE}/api/settlements/pay/${childId}`, {
+    method: 'POST',
+    headers: authHeaders()
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'payChild selhal')
+  }
+  return r.json()
+}
+
+export async function getPayoutHistory(childId) {
+  const r = await fetch(`${BASE}/api/settlements/history/${childId}`, { headers: authHeaders() })
+  if (!r.ok) throw new Error('getPayoutHistory selhal')
+  return r.json()
+}
+
+// ── Rate ──────────────────────────────────────────────────────────────────────
 
 export async function getRate() {
-  const r = await fetch(`${BASE}/rate`)
-  if (!r.ok) throw new Error('getRate failed')
+  const r = await fetch(`${BASE}/api/settlements/rate`)
+  if (!r.ok) throw new Error('getRate selhal')
   return r.json()
 }

@@ -53,3 +53,26 @@ async def update_child(child_id: int, body: ChildCreate, db=Depends(get_db)):
     ) as cur:
         row = await cur.fetchone()
     return dict(row)
+
+
+@router.patch("/{child_id}/deactivate",
+              summary="Deaktivuj dítě – soft delete (rodič)",
+              dependencies=[Depends(require_parent)])
+async def deactivate_child(child_id: int, db=Depends(get_db)):
+    """Nastaví active=0. Dítě zůstává v DB kvůli historii, ale přestane se zobrazovat."""
+    async with db.execute(
+        "SELECT id, active FROM children WHERE id=?", (child_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Dítě nenalezeno")
+    if not row["active"]:
+        raise HTTPException(400, "Dítě je již deaktivováno")
+
+    await db.execute("UPDATE children SET active=0 WHERE id=?", (child_id,))
+    await db.execute(
+        "INSERT INTO audit_log (action, target_id, detail) VALUES ('child_deactivated', ?, ?)",
+        (child_id, f"child_id={child_id}")
+    )
+    await db.commit()
+    return {"id": child_id, "active": False}
