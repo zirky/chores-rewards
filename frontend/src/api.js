@@ -86,14 +86,22 @@ export async function rejectCompletion(id, note = '') {
 
 // ── Children ────────────────────────────────────────────────────────────────
 
+// Veřejný endpoint – jen id + name aktivních dětí (používá child selector)
+export async function getChildrenPublic() {
+  const r = await fetch(`${BASE}/api/children/public`)
+  if (!r.ok) throw new Error('getChildrenPublic selhal')
+  return r.json()
+}
+
+// Autorizovaný endpoint – plná data včetně ln_address (používá ParentView)
 export async function getChildren() {
-  const r = await fetch(`${BASE}/api/children`, { headers: authHeaders() })
+  const r = await fetch(`${BASE}/api/children/`, { headers: authHeaders() })
   if (!r.ok) throw new Error('getChildren selhal')
   return r.json()
 }
 
 export async function createChild(payload) {
-  const r = await fetch(`${BASE}/api/children`, {
+  const r = await fetch(`${BASE}/api/children/`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload)

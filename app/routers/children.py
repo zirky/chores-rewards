@@ -7,6 +7,18 @@ from app.auth import require_parent
 router = APIRouter()
 
 
+@router.get("/public",
+            summary="Seznam aktivních dětí – jména a ID (veřejné, bez auth)",
+            response_model=list[dict])
+async def list_children_public(db=Depends(get_db)):
+    """Pouze id + name aktivních dětí. Používá child selector v App.vue."""
+    async with db.execute(
+        "SELECT id, name FROM children WHERE active=1 ORDER BY id"
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
+
+
 @router.get("/", response_model=list[ChildResponse],
             summary="Seznam dětí (rodič)",
             dependencies=[Depends(require_parent)])

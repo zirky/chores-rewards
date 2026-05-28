@@ -14,7 +14,7 @@
         <label class="selector-label">Kdo si to?</label>
         <div class="selector-buttons">
           <button
-            v-for="child in activeChildren"
+            v-for="child in children"
             :key="child.id"
             class="btn child-btn"
             :class="{ active: selectedChild?.id === child.id }"
@@ -22,7 +22,9 @@
           >
             {{ child.name }}
           </button>
-          <span v-if="activeChildren.length === 0" class="muted">Žádné děti... přidej v rodičovském pohledu.</span>
+          <span v-if="children.length === 0" class="muted">
+            {{ loadingChildren ? 'Načítám…' : 'Žádné děti – přidej v rodičovském pohledu.' }}
+          </span>
         </div>
       </div>
 
@@ -32,7 +34,7 @@
         :childId="selectedChild.id"
         :childName="selectedChild.name"
       />
-      <div v-else-if="view === 'child' && activeChildren.length > 0" class="card muted-center">
+      <div v-else-if="view === 'child' && children.length > 0 && !selectedChild" class="card muted-center">
         👆 Vyber, kdo tu dnes pracuje.
       </div>
 
@@ -42,26 +44,26 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import ChildView from './views/ChildView.vue'
 import ParentView from './views/ParentView.vue'
-import { getChildren } from './api.js'
+import { getChildrenPublic } from './api.js'
 
-const view          = ref('child')
-const children      = ref([])
-const selectedChild = ref(null)
-
-const activeChildren = computed(() => children.value.filter(c => c.active))
+const view           = ref('child')
+const children       = ref([])
+const selectedChild  = ref(null)
+const loadingChildren = ref(true)
 
 onMounted(async () => {
   try {
-    children.value = await getChildren()
-    // Automaticky vyber první dítě pokud je jen jedno
-    if (activeChildren.value.length === 1) {
-      selectedChild.value = activeChildren.value[0]
+    children.value = await getChildrenPublic()
+    if (children.value.length === 1) {
+      selectedChild.value = children.value[0]
     }
   } catch (e) {
-    // Backend nedostupný při loadu – tiše ignoruj, selector zůstane prázdný
+    // Backend nedostupný při loadu – tiše ignoruj
+  } finally {
+    loadingChildren.value = false
   }
 })
 </script>
@@ -109,7 +111,6 @@ main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
 
 h2 { margin-bottom: 1rem; color: #1a1a2e; }
 
-/* Child selector */
 .child-selector { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; }
 .selector-label { font-weight: 600; color: #1a1a2e; white-space: nowrap; }
 .selector-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
@@ -133,7 +134,6 @@ h2 { margin-bottom: 1rem; color: #1a1a2e; }
 .muted { color: #888; font-style: italic; }
 .muted-center { text-align: center; color: #888; font-style: italic; }
 
-/* Shared button styles */
 .btn {
   padding: 0.5rem 1.2rem;
   border: none;
@@ -149,7 +149,6 @@ h2 { margin-bottom: 1rem; color: #1a1a2e; }
 .btn-danger    { background: #dc3545; color: white; }
 .btn-secondary { background: #6c757d; color: white; }
 
-/* Shared badge styles */
 .badge {
   display: inline-block;
   padding: 0.2rem 0.6rem;
