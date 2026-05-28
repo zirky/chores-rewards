@@ -1,12 +1,24 @@
 // BASE je prázdný string → všechna volání jdou přes Vite proxy (/api/...)
-// Proxy je nakonfigurovaná v vite.config.js: /api → http://chores-app:8000
-// Pro produkci bez proxy nastav VITE_API_URL=http://<ip>:8000 ve frontend/.env
 const BASE = import.meta.env.VITE_API_URL || ''
 
 // ── Auth ────────────────────────────────────────────────────────────────────
 
+export async function setupPin(pin) {
+  const r = await fetch(`${BASE}/api/auth/setup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin })
+  })
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}))
+    throw new Error(err.detail || 'Setup PINu selhal')
+  }
+  return r.json()
+}
+
 export async function parentLogin(pin) {
-  const r = await fetch(`${BASE}/api/auth/login`, {
+  // Endpoint je /verify (ne /login)
+  const r = await fetch(`${BASE}/api/auth/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pin })
@@ -28,8 +40,9 @@ function authHeaders() {
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
 
-export async function getTasks() {
-  const r = await fetch(`${BASE}/api/tasks`)
+export async function getTasks(childId) {
+  const url = childId ? `${BASE}/api/tasks?child_id=${childId}` : `${BASE}/api/tasks`
+  const r = await fetch(url)
   if (!r.ok) throw new Error('getTasks selhal')
   return r.json()
 }
