@@ -1,9 +1,32 @@
+# chores-rewards – lokální spuštění
+# Zkopíruj .env.example → .env a vyplň hodnoty před prvním spuštěním.
+
 services:
-  chores-app:
-    build: .
+
+  # ── Backend (FastAPI) ─────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/app/data    # SQLite soubor přežije restart
+      - ./data:/app/data        # SQLite databáze přežije restart
     env_file: .env
+    restart: unless-stopped
+
+  # ── Frontend (Vue 3 / Vite dev server) ────────────────────────────────────
+  # Pro produkci nahraď `vite` příkazem `vite build` a servuj přes nginx.
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    depends_on:
+      - backend
     restart: unless-stopped
