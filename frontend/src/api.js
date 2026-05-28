@@ -1,3 +1,6 @@
+// BASE je prázdný string → všechna volání jdou přes Vite proxy (/api/...)
+// Proxy je nakonfigurovaná v vite.config.js: /api → http://chores-app:8000
+// Pro produkci bez proxy nastav VITE_API_URL=http://<ip>:8000 ve frontend/.env
 const BASE = import.meta.env.VITE_API_URL || ''
 
 // ── Auth ────────────────────────────────────────────────────────────────────
@@ -34,7 +37,6 @@ export async function getTasks() {
 // ── Completions ─────────────────────────────────────────────────────────────
 
 export async function submitCompletion(childId, taskId) {
-  // POST bez trailingu slash – vyhnáme se CORS preflight redirect
   const r = await fetch(`${BASE}/api/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -53,7 +55,6 @@ export async function getPending() {
   return r.json()
 }
 
-// Veřejný – dítě vidí jen svoji historii, bez tokenu
 export async function getHistory(childId) {
   const r = await fetch(`${BASE}/api/completions/history/${childId}`)
   if (!r.ok) throw new Error('getHistory selhal')
