@@ -20,8 +20,8 @@ class TokenResponse(BaseModel):
 
 class ChildCreate(BaseModel):
     name: str
-    payout_method: str = "voucher"
-    ln_address: Optional[str] = None
+    payout_method: str = "ln_address"   # výchozí: přímý Lightning payout
+    ln_address: Optional[str] = None    # např. alias@bitlifi.com
 
 class ChildResponse(BaseModel):
     id: int
@@ -69,23 +69,22 @@ class CompletionResponse(BaseModel):
     reward_czk: Optional[float] = None
     reward_sats: Optional[int] = None
     rate_czk_per_btc: Optional[float] = None
-    week_key: str
     status: str
     submitted_at: str
     reviewed_at: Optional[str] = None
     review_note: Optional[str] = None
 
 
-# --- Settlements ---
+# --- Payouts (dříve Settlements) ---
 
-class SettlementResponse(BaseModel):
+class PayoutResponse(BaseModel):
     id: Optional[int] = None
     child_id: int
-    week_key: str
     total_sats: int
     total_czk: float
-    status: str
-    voucher_url: Optional[str] = None
+    pending_count: int = 0              # počet nevyplacených completions
+    status: str                         # 'open' | 'paid' | 'failed'
+    ln_payment_hash: Optional[str] = None  # payment_hash (přímý) nebo voucher ID (fallback)
     paid_at: Optional[str] = None
 
 
