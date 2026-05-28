@@ -8,7 +8,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://chores-app:8000',
+        // 'backend' = název service v docker-compose.yml
+        target: 'http://backend:8000',
         changeOrigin: true
       }
     }
