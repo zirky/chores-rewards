@@ -31,14 +31,14 @@ function authHeaders() {
 // ── Tasks ───────────────────────────────────────────────────────────────────
 
 export async function getTasks(childId) {
-  const url = childId ? `${BASE}/api/tasks?child_id=${childId}` : `${BASE}/api/tasks`
+  const url = childId ? `${BASE}/api/tasks/?child_id=${childId}` : `${BASE}/api/tasks/`
   const r = await fetch(url)
   if (!r.ok) throw new Error('getTasks selhal')
   return r.json()
 }
 
 export async function createTask(payload) {
-  const r = await fetch(`${BASE}/api/tasks`, {
+  const r = await fetch(`${BASE}/api/tasks/`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
   })
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'createTask selhal') }
