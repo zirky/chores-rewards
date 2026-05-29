@@ -46,6 +46,9 @@ export function updateTask(id, body)      { return apiFetch(`/tasks/${id}`, { me
 export function deleteTask(id)            { return apiFetch(`/tasks/${id}`, { method: 'DELETE' }) }
 
 // ── Completions ───────────────────────────────────────────────────────────────
+export function submitCompletion(childId, taskId) {
+  return apiFetch('/completions', { method: 'POST', body: JSON.stringify({ child_id: childId, task_id: taskId }) })
+}
 export function getPending()              { return apiFetch('/completions/pending') }
 export function approveCompletion(id)     { return apiFetch(`/completions/${id}/approve`, { method: 'PATCH', body: JSON.stringify({}) }) }
 export function rejectCompletion(id)      { return apiFetch(`/completions/${id}/reject`,  { method: 'PATCH', body: JSON.stringify({}) }) }
