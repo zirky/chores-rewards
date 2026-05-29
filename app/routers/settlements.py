@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from datetime import datetime, timezone
-import os, io, base64
+import os, io, base64, logging, traceback
 import httpx
 import qrcode
 
@@ -11,6 +11,7 @@ from app.auth import require_parent
 from app.coingecko import get_btc_czk_rate, czk_to_sats
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 LNBITS_URL       = os.getenv("LNBITS_URL",       "https://legend.lnbits.com")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
@@ -95,16 +96,20 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     payout_method = child["payout_method"] or "ln_address"
     now           = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
+    logger.info(f"pay_child: child_id={child_id}, ln_address={ln_address!r}, method={payout_method}, sats={total_sats}")
+
     if ln_address and payout_method == "ln_address":
         try:
             payment_hash = await _pay_ln_address(ln_address, total_sats)
         except Exception as e:
+            logger.error(f"pay_child ERROR (ln_address): {e}\n{traceback.format_exc()}")
             raise HTTPException(502, f"LNbits platba selhala: {e}")
     else:
         try:
             payment_hash  = await _create_lnurl_withdraw(total_sats, child["name"])
             payout_method = "voucher"
         except Exception as e:
+            logger.error(f"pay_child ERROR (voucher): {e}\n{traceback.format_exc()}")
             raise HTTPException(502, f"Voucher generování selhalo: {e}")
 
     async with db.execute(
@@ -274,20 +279,20 @@ async def _resolve_lnurl_pay(address: str) -> str:
     Zjítí callback URL pro LNURL-pay.
     - Standardní Lightning Address (user@domain) → LNbits lnurlscan
     - Bitlifi tel. číslo (+420...) → přímý fetch z Bitlifi .well-known/lnurlp/{tel}
-      Bitlifi očekává jen samotné tel. číslo BEZ @bitlifi.com v path!
     """
     async with httpx.AsyncClient(timeout=15) as client:
         if _is_ln_address(address):
-            # Standardní Lightning Address: user@domain → LNbits lnurlscan
             h = _lnbits_headers()
+            logger.info(f"_resolve_lnurl_pay: LN address via lnurlscan: {address}")
             r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{address}", headers=h)
             r.raise_for_status()
             return r.json()["callback"]
         else:
-            # Bitlifi tel. číslo: odstraň @bitlifi.com, pošli jen +420...
             identifier = _bitlifi_identifier(address)
             url = httpx.URL(f"https://www.bitlifi.com/.well-known/lnurlp/{identifier}")
+            logger.info(f"_resolve_lnurl_pay: Bitlifi fetch: {url}")
             r = await client.get(url, headers={"Accept": "application/json"})
+            logger.info(f"_resolve_lnurl_pay: Bitlifi response {r.status_code}: {r.text[:200]}")
             r.raise_for_status()
             return r.json()["callback"]
 
@@ -296,20 +301,20 @@ async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
     """Pošle platbu na Lightning adresu nebo Bitlifi tel. číslo. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
-        # 1) Získej callback URL
         callback = await _resolve_lnurl_pay(ln_address)
+        logger.info(f"_pay_ln_address: callback={callback}, sats={amount_sats}")
 
-        # 2) Fetch invoice z callback (bez LNbits autorizace – externí server)
         r = await client.get(callback, params={"amount": amount_sats * 1000})
+        logger.info(f"_pay_ln_address: invoice response {r.status_code}: {r.text[:300]}")
         r.raise_for_status()
         bolt11 = r.json()["pr"]
 
-        # 3) Zaplat invoice přes LNbits
         r = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
             headers=h,
             json={"out": True, "bolt11": bolt11}
         )
+        logger.info(f"_pay_ln_address: LNbits payment response {r.status_code}: {r.text[:300]}")
         r.raise_for_status()
         return r.json().get("payment_hash", "")
 
