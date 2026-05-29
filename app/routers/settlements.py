@@ -16,7 +16,7 @@ LNBITS_URL       = os.getenv("LNBITS_URL",       "https://legend.lnbits.com")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
-# ── Helpers ────────────────────────────────────────────────────────────────────
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
 async def _child_or_404(child_id: int, db):
     async with db.execute(
@@ -45,11 +45,11 @@ async def _approved_unpaid(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# ── Endpointy ───────────────────────────────────────────────────────────────────────
+# ── Endpointy ─────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC/CZK kurz")
 async def get_rate():
-    """Veřejný endpoint – nevyadtžuje auth."""
+    """Veřejný endpoint – nevyadžuje auth."""
     try:
         rate = await get_btc_czk_rate()
     except Exception as e:
@@ -244,7 +244,7 @@ async def payout_history(child_id: int, db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-# ── LNbits helpers ────────────────────────────────────────────────────────────────────
+# ── LNbits helpers ──────────────────────────────────────────────────────────────────
 
 def _lnbits_headers() -> dict:
     if not LNBITS_ADMIN_KEY:
@@ -253,17 +253,28 @@ def _lnbits_headers() -> dict:
 
 
 def _is_ln_address(address: str) -> bool:
-    """Vrátí True pokud jde o standardní Lightning Address (user@domain)."""
+    """
+    Vrátí True pokud jde o standardní Lightning Address (user@domain).
+    Bitlifi tel. čísla (+420...@bitlifi.com) začínají '+', ta jsou False.
+    """
     return "@" in address and not address.startswith("+")
+
+
+def _bitlifi_identifier(address: str) -> str:
+    """
+    Vrátí identifier pro Bitlifi LNURL endpoint.
+    +420704226913@bitlifi.com  →  +420704226913
+    +420704226913              →  +420704226913
+    """
+    return address.split("@")[0]
 
 
 async def _resolve_lnurl_pay(address: str) -> str:
     """
     Zjítí callback URL pro LNURL-pay.
     - Standardní Lightning Address (user@domain) → LNbits lnurlscan
-    - Telef. číslo (+420...) → přímý fetch z Bitlifi .well-known/lnurlp
-      Používáme httpx params aby se + správně enkodovalo jako %2B POUZE v query stringu,
-      ale ne v path segmentu. Proto stavíme URL r učně bez enkodóvání.
+    - Bitlifi tel. číslo (+420...) → přímý fetch z Bitlifi .well-known/lnurlp/{tel}
+      Bitlifi očekává jen samotné tel. číslo BEZ @bitlifi.com v path!
     """
     async with httpx.AsyncClient(timeout=15) as client:
         if _is_ln_address(address):
@@ -273,18 +284,16 @@ async def _resolve_lnurl_pay(address: str) -> str:
             r.raise_for_status()
             return r.json()["callback"]
         else:
-            # Telef. číslo → přímý fetch z Bitlifi
-            # Používáme httpx.URL aby se + NEenkodovalo jako %2B v path
-            url = httpx.URL(
-                f"https://www.bitlifi.com/.well-known/lnurlp/{address}"
-            )
+            # Bitlifi tel. číslo: odstraň @bitlifi.com, pošli jen +420...
+            identifier = _bitlifi_identifier(address)
+            url = httpx.URL(f"https://www.bitlifi.com/.well-known/lnurlp/{identifier}")
             r = await client.get(url, headers={"Accept": "application/json"})
             r.raise_for_status()
             return r.json()["callback"]
 
 
 async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
-    """Pošle platbu na Lightning adresu nebo telef. číslo. Vrátí payment_hash."""
+    """Pošle platbu na Lightning adresu nebo Bitlifi tel. číslo. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
         # 1) Získej callback URL
