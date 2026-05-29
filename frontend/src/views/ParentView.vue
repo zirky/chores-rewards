@@ -43,29 +43,31 @@
           <button class="btn btn-primary btn-sm" @click="openChildForm(null)">+ Přidat dítě</button>
         </div>
         <div v-if="children.length === 0" class="empty">Zatím žádné děti. Přidej první dítě.</div>
-        <table v-else class="table">
-          <thead><tr><th>Jméno</th><th>Lightning adresa</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="child in children" :key="child.id" :class="{ inactive: !child.active }">
-              <td><strong>{{ child.name }}</strong></td>
-              <td>
-                <span v-if="child.ln_address && child.ln_address !== 'string'" class="ln-addr">⚡ {{ child.ln_address }}</span>
-                <span v-else class="muted">nenastavena</span>
-              </td>
-              <td>
-                <span class="method-badge" :class="child.payout_method">
-                  {{ child.payout_method === 'ln_address' ? '⚡ Přímá platba' : '📱 Voucher QR' }}
-                </span>
-              </td>
-              <td><span :class="child.active ? 'badge badge-paid' : 'badge badge-failed'">{{ child.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
-              <td class="actions">
-                <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">✏️ Upravit</button>
-                <button v-if="child.active" class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">⏸</button>
-                <button class="btn btn-danger btn-sm" @click="confirmDelete(child)" title="Trvale vymazat">🗑️</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="table-scroll">
+          <table class="table">
+            <thead><tr><th>Jméno</th><th>Lightning adresa</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="child in children" :key="child.id" :class="{ inactive: !child.active }">
+                <td><strong>{{ child.name }}</strong></td>
+                <td>
+                  <span v-if="child.ln_address && child.ln_address !== 'string'" class="ln-addr">⚡ {{ child.ln_address }}</span>
+                  <span v-else class="muted">nenastavena</span>
+                </td>
+                <td>
+                  <span class="method-badge" :class="child.payout_method">
+                    {{ child.payout_method === 'ln_address' ? '⚡ Přímá platba' : '📱 Voucher QR' }}
+                  </span>
+                </td>
+                <td><span :class="child.active ? 'badge badge-paid' : 'badge badge-failed'">{{ child.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
+                <td class="actions">
+                  <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">✏️ Upravit</button>
+                  <button v-if="child.active" class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">⏸</button>
+                  <button class="btn btn-danger btn-sm" @click="confirmDelete(child)" title="Trvale vymazat">🗑️</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <!-- Formulář dítě -->
@@ -132,25 +134,27 @@
           <button class="btn btn-primary btn-sm" @click="openTaskForm(null)">+ Přidat úkol</button>
         </div>
         <div v-if="allTasks.length === 0" class="empty">Zatím žádné úkoly.</div>
-        <table v-else class="table">
-          <thead><tr><th>Název</th><th>Odměna</th><th>Denní limit</th><th>Stav</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="task in allTasks" :key="task.id" :class="{ inactive: !task.active }">
-              <td><strong>{{ task.title }}</strong></td>
-              <td>{{ task.reward_czk }} CZK</td>
-              <td>
-                <span class="limit-badge">
-                  {{ task.daily_limit === 0 ? '∞ neomezeno' : task.daily_limit + '× za den' }}
-                </span>
-              </td>
-              <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
-              <td class="actions">
-                <button class="btn btn-ghost btn-sm" @click="openTaskForm(task)">✏️ Upravit</button>
-                <button class="btn btn-danger btn-sm" @click="removeTask(task)" title="Smazat/deaktivovat">🗑️</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="table-scroll">
+          <table class="table">
+            <thead><tr><th>Název</th><th>Odměna</th><th>Denní limit</th><th>Stav</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="task in allTasks" :key="task.id" :class="{ inactive: !task.active }">
+                <td><strong>{{ task.title }}</strong></td>
+                <td>{{ task.reward_czk }} CZK</td>
+                <td>
+                  <span class="limit-badge">
+                    {{ task.daily_limit === 0 ? '∞ neomezeno' : task.daily_limit + '× za den' }}
+                  </span>
+                </td>
+                <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
+                <td class="actions">
+                  <button class="btn btn-ghost btn-sm" @click="openTaskForm(task)">✏️ Upravit</button>
+                  <button class="btn btn-danger btn-sm" @click="removeTask(task)" title="Smazat/deaktivovat">🗑️</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <!-- Formulář úkol -->
@@ -203,20 +207,22 @@
       <div class="card">
         <h2>⏳ Čeká na schválení ({{ pending.length }})</h2>
         <div v-if="pending.length === 0" class="empty">Vše schváleno ✓</div>
-        <table v-else class="table">
-          <thead><tr><th>Dítě</th><th>Úkol</th><th>Odměna</th><th>Akce</th></tr></thead>
-          <tbody>
-            <tr v-for="c in pending" :key="c.id">
-              <td>{{ c.child_name || childName(c.child_id) }}</td>
-              <td>{{ c.task_title }}</td>
-              <td>{{ c.reward_czk }} CZK</td>
-              <td class="actions">
-                <button class="btn btn-success" @click="approve(c)">✓ Schválit</button>
-                <button class="btn btn-danger"  @click="reject(c)">✕ Zamítnout</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="table-scroll table-scroll-sm">
+          <table class="table">
+            <thead><tr><th>Dítě</th><th>Úkol</th><th>Odměna</th><th>Akce</th></tr></thead>
+            <tbody>
+              <tr v-for="c in pending" :key="c.id">
+                <td>{{ c.child_name || childName(c.child_id) }}</td>
+                <td>{{ c.task_title }}</td>
+                <td>{{ c.reward_czk }} CZK</td>
+                <td class="actions">
+                  <button class="btn btn-success" @click="approve(c)">✓ Schválit</button>
+                  <button class="btn btn-danger"  @click="reject(c)">✕ Zamítnout</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <!-- Výplata -->
@@ -252,24 +258,26 @@
             @click="loadPayoutHistory(child)">{{ child.name }}</button>
         </div>
         <div v-if="payoutHistory.length === 0" class="empty">Zatím žádné výplaty.</div>
-        <table v-else class="table">
-          <thead><tr><th>Datum</th><th>Sats</th><th>CZK</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="p in payoutHistory" :key="p.id">
-              <td>{{ fmt(p.paid_at || p.created_at) }}</td>
-              <td>{{ p.total_sats }}</td>
-              <td>{{ p.total_czk }}</td>
-              <td><span class="method-badge" :class="p.payout_method">{{ p.payout_method === 'ln_address' ? '⚡ LN' : '📱 QR' }}</span></td>
-              <td><span :class="'badge badge-' + p.status">{{ statusLabel(p.status) }}</span></td>
-              <td class="actions">
-                <button v-if="p.payout_method === 'ln_address'"
-                  class="btn btn-ghost btn-sm" @click="checkStatus(p)" :disabled="checking[p.id]">↻</button>
-                <button v-if="p.payout_method === 'voucher'"
-                  class="btn btn-ghost btn-sm" @click="showVoucherQr(p)" :disabled="loadingQr[p.id]">{{ loadingQr[p.id] ? '…' : 'QR' }}</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="table-scroll">
+          <table class="table">
+            <thead><tr><th>Datum</th><th>Sats</th><th>CZK</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="p in payoutHistory" :key="p.id">
+                <td>{{ fmt(p.paid_at || p.created_at) }}</td>
+                <td>{{ p.total_sats }}</td>
+                <td>{{ p.total_czk }}</td>
+                <td><span class="method-badge" :class="p.payout_method">{{ p.payout_method === 'ln_address' ? '⚡ LN' : '📱 QR' }}</span></td>
+                <td><span :class="'badge badge-' + p.status">{{ statusLabel(p.status) }}</span></td>
+                <td class="actions">
+                  <button v-if="p.payout_method === 'ln_address'"
+                    class="btn btn-ghost btn-sm" @click="checkStatus(p)" :disabled="checking[p.id]">↻</button>
+                  <button v-if="p.payout_method === 'voucher'"
+                    class="btn btn-ghost btn-sm" @click="showVoucherQr(p)" :disabled="loadingQr[p.id]">{{ loadingQr[p.id] ? '…' : 'QR' }}</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <!-- PIN modal -->
@@ -576,6 +584,11 @@ function showToast(msg, type = 'ok') {
 .ln-addr { font-size: 0.85rem; color: #016e5b; font-weight: 500; }
 .addr { font-size: 0.8rem; color: #666; }
 .voucher-label { color: #b07a00; }
+/* ── Scrollovatelné tabulky ─────────────────────────────────── */
+.table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
+.table-scroll-sm { max-height: 240px; }
+.table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
+/* ─────────────────────────────────────────────────────────────── */
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
 .table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
