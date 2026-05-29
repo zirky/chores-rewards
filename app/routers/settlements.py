@@ -83,12 +83,6 @@ async def get_balance(child_id: int, db=Depends(get_db)):
     dependencies=[Depends(require_parent)]
 )
 async def pay_child(child_id: int, db=Depends(get_db)):
-    """
-    1. Načte všechna approved + payout_id IS NULL completions.
-    2. ln_address + payout_method='ln_address'  →  přímá LN platba.
-       Jinak                                    →  LNURL-withdraw voucher.
-    3. Uloží payout, označí completions jako settled.
-    """
     child = await _child_or_404(child_id, db)
     rows  = await _approved_unpaid(child_id, db)
 
@@ -154,11 +148,6 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     dependencies=[Depends(require_parent)]
 )
 async def check_payment_status(payout_id: int, db=Depends(get_db)):
-    """
-    Ověří v LNbits, zda byl payment_hash skutečně zaplacen.
-    Funguje jen pro payout_method='ln_address' (přímá platba).
-    Pro voucher vrací stav z DB (paid/open).
-    """
     async with db.execute(
         "SELECT id, status, payout_method, ln_payment_hash, paid_at FROM payouts WHERE id=?",
         (payout_id,)
@@ -173,7 +162,7 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
         try:
             confirmed = await _check_lnbits_payment(payout["ln_payment_hash"])
         except Exception:
-            confirmed = None  # LNbits nedostupné – vrátíme DB stav
+            confirmed = None
 
         if confirmed is True and payout["status"] != "paid":
             now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -263,21 +252,47 @@ def _lnbits_headers() -> dict:
     return {"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"}
 
 
+def _is_ln_address(address: str) -> bool:
+    """Vrátí True pokud jde o standardní Lightning Address (user@domain)."""
+    return "@" in address and not address.startswith("+")
+
+
+async def _resolve_lnurl_pay(address: str) -> str:
+    """
+    Zjistí callback URL pro LNURL-pay.
+    - Standardní Lightning Address (user@domain) → LNbits lnurlscan
+    - Telefonní číslo (např. +420...) nebo jiné → přímý fetch z .well-known/lnurlp
+    """
+    async with httpx.AsyncClient(timeout=15) as client:
+        if _is_ln_address(address):
+            # Standardní Lightning Address: user@domain → LNbits lnurlscan
+            h = _lnbits_headers()
+            r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{address}", headers=h)
+            r.raise_for_status()
+            return r.json()["callback"]
+        else:
+            # Telefonní číslo nebo LNURL identifikátor → přímý fetch
+            # Bitlifi používá https://www.bitlifi.com/.well-known/lnurlp/{identifier}
+            encoded = address.replace("+", "%2B")
+            url = f"https://www.bitlifi.com/.well-known/lnurlp/{encoded}"
+            r = await client.get(url, headers={"Accept": "application/json"})
+            r.raise_for_status()
+            return r.json()["callback"]
+
+
 async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
-    """Pošle platbu na Lightning adresu. Vrátí payment_hash."""
+    """Pošle platbu na Lightning adresu nebo telefonní číslo. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
-        # 1) Resolve LNURL/LN address → callback URL (GET, ne POST)
-        r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{ln_address}", headers=h)
-        r.raise_for_status()
-        callback = r.json()["callback"]
+        # 1) Získej callback URL
+        callback = await _resolve_lnurl_pay(ln_address)
 
-        # 2) Fetch invoice
-        r = await client.get(callback, params={"amount": amount_sats * 1000}, headers=h)
+        # 2) Fetch invoice z callback (bez LNbits autorizace – externí server)
+        r = await client.get(callback, params={"amount": amount_sats * 1000})
         r.raise_for_status()
         bolt11 = r.json()["pr"]
 
-        # 3) Pay invoice
+        # 3) Zaplat invoice přes LNbits
         r = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
             headers=h,
