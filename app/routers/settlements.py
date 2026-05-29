@@ -13,7 +13,8 @@ from app.coingecko import get_btc_czk_rate, czk_to_sats
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-LNBITS_URL       = os.getenv("LNBITS_URL",       "https://legend.lnbits.com")
+# Strip trailing slash aby nevznikalo double-slash v URL
+LNBITS_URL       = os.getenv("LNBITS_URL", "https://legend.lnbits.com").rstrip("/")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
@@ -96,20 +97,20 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     payout_method = child["payout_method"] or "ln_address"
     now           = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
-    logger.info(f"pay_child: child_id={child_id}, ln_address={ln_address!r}, method={payout_method}, sats={total_sats}")
+    print(f"[pay_child] child_id={child_id}, ln_address={ln_address!r}, method={payout_method}, sats={total_sats}", flush=True)
 
     if ln_address and payout_method == "ln_address":
         try:
             payment_hash = await _pay_ln_address(ln_address, total_sats)
         except Exception as e:
-            logger.error(f"pay_child ERROR (ln_address): {e}\n{traceback.format_exc()}")
+            print(f"[pay_child ERROR] {e}\n{traceback.format_exc()}", flush=True)
             raise HTTPException(502, f"LNbits platba selhala: {e}")
     else:
         try:
             payment_hash  = await _create_lnurl_withdraw(total_sats, child["name"])
             payout_method = "voucher"
         except Exception as e:
-            logger.error(f"pay_child ERROR (voucher): {e}\n{traceback.format_exc()}")
+            print(f"[pay_child ERROR voucher] {e}\n{traceback.format_exc()}", flush=True)
             raise HTTPException(502, f"Voucher generování selhalo: {e}")
 
     async with db.execute(
@@ -257,18 +258,16 @@ def _lnbits_headers() -> dict:
     return {"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"}
 
 
-def _is_ln_address(address: str) -> bool:
-    """
-    Vrátí True pokud jde o standardní Lightning Address (user@domain).
-    Bitlifi tel. čísla (+420...@bitlifi.com) začínají '+', ta jsou False.
-    """
-    return "@" in address and not address.startswith("+")
+def _is_bitlifi(address: str) -> bool:
+    """Vrátí True pro jakýkoli Bitlifi identifikátor (tel. č. nebo alias @bitlifi.com)."""
+    return address.startswith("+") or address.endswith("@bitlifi.com")
 
 
 def _bitlifi_identifier(address: str) -> str:
     """
     Vrátí identifier pro Bitlifi LNURL endpoint.
     +420704226913@bitlifi.com  →  +420704226913
+    zirkonov@bitlifi.com       →  zirkonov
     +420704226913              →  +420704226913
     """
     return address.split("@")[0]
@@ -277,35 +276,36 @@ def _bitlifi_identifier(address: str) -> str:
 async def _resolve_lnurl_pay(address: str) -> str:
     """
     Zjítí callback URL pro LNURL-pay.
-    - Standardní Lightning Address (user@domain) → LNbits lnurlscan
-    - Bitlifi tel. číslo (+420...) → přímý fetch z Bitlifi .well-known/lnurlp/{tel}
+    - Bitlifi adresa (tel. č. nebo @bitlifi.com alias) → přímý fetch z Bitlifi
+    - ostatní Lightning Address → LNbits lnurlscan
     """
     async with httpx.AsyncClient(timeout=15) as client:
-        if _is_ln_address(address):
-            h = _lnbits_headers()
-            logger.info(f"_resolve_lnurl_pay: LN address via lnurlscan: {address}")
-            r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{address}", headers=h)
+        if _is_bitlifi(address):
+            identifier = _bitlifi_identifier(address)
+            url = httpx.URL(f"https://www.bitlifi.com/.well-known/lnurlp/{identifier}")
+            print(f"[_resolve_lnurl_pay] Bitlifi fetch: {url}", flush=True)
+            r = await client.get(url, headers={"Accept": "application/json"})
+            print(f"[_resolve_lnurl_pay] Bitlifi response {r.status_code}: {r.text[:300]}", flush=True)
             r.raise_for_status()
             return r.json()["callback"]
         else:
-            identifier = _bitlifi_identifier(address)
-            url = httpx.URL(f"https://www.bitlifi.com/.well-known/lnurlp/{identifier}")
-            logger.info(f"_resolve_lnurl_pay: Bitlifi fetch: {url}")
-            r = await client.get(url, headers={"Accept": "application/json"})
-            logger.info(f"_resolve_lnurl_pay: Bitlifi response {r.status_code}: {r.text[:200]}")
+            h = _lnbits_headers()
+            print(f"[_resolve_lnurl_pay] lnurlscan: {LNBITS_URL}/api/v1/lnurlscan/{address}", flush=True)
+            r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{address}", headers=h)
+            print(f"[_resolve_lnurl_pay] lnurlscan response {r.status_code}: {r.text[:300]}", flush=True)
             r.raise_for_status()
             return r.json()["callback"]
 
 
 async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
-    """Pošle platbu na Lightning adresu nebo Bitlifi tel. číslo. Vrátí payment_hash."""
+    """Pošle platbu na Lightning adresu nebo Bitlifi. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
         callback = await _resolve_lnurl_pay(ln_address)
-        logger.info(f"_pay_ln_address: callback={callback}, sats={amount_sats}")
+        print(f"[_pay_ln_address] callback={callback}, sats={amount_sats}", flush=True)
 
         r = await client.get(callback, params={"amount": amount_sats * 1000})
-        logger.info(f"_pay_ln_address: invoice response {r.status_code}: {r.text[:300]}")
+        print(f"[_pay_ln_address] invoice response {r.status_code}: {r.text[:300]}", flush=True)
         r.raise_for_status()
         bolt11 = r.json()["pr"]
 
@@ -314,7 +314,7 @@ async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
             headers=h,
             json={"out": True, "bolt11": bolt11}
         )
-        logger.info(f"_pay_ln_address: LNbits payment response {r.status_code}: {r.text[:300]}")
+        print(f"[_pay_ln_address] LNbits payment {r.status_code}: {r.text[:300]}", flush=True)
         r.raise_for_status()
         return r.json().get("payment_hash", "")
 
