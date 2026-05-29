@@ -32,6 +32,7 @@ export async function parentLogin(pin) {
 }
 
 // ── Children ──────────────────────────────────────────────────────────────────
+export function getChildrenPublic()       { return apiFetch('/children/public') }
 export function getChildren()             { return apiFetch('/children/') }
 export function createChild(body)         { return apiFetch('/children/', { method: 'POST', body: JSON.stringify(body) }) }
 export function updateChild(id, body)     { return apiFetch(`/children/${id}`, { method: 'PATCH', body: JSON.stringify(body) }) }
