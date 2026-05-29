@@ -185,12 +185,11 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
             payout["status"] = "paid"
             payout["paid_at"] = now
         elif confirmed is False and payout["status"] == "paid":
-            # Výjimečný případ: LNbits říká nezaplaceno, ale DB má paid → zachováme DB
             confirmed = True
 
         payout["lnbits_confirmed"] = confirmed
     else:
-        payout["lnbits_confirmed"] = None  # voucher – neprovádíme LNbits check
+        payout["lnbits_confirmed"] = None
 
     return payout
 
@@ -201,10 +200,6 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
     dependencies=[Depends(require_parent)]
 )
 async def voucher_qr(payout_id: int, db=Depends(get_db)):
-    """
-    Pro payout_method='voucher': načte LNURL z LNbits a vrátí QR kód jako
-    Base64 PNG + samotný LNURL string pro zobrazení v ParentView.
-    """
     async with db.execute(
         "SELECT id, status, payout_method, ln_payment_hash FROM payouts WHERE id=?",
         (payout_id,)
@@ -219,15 +214,13 @@ async def voucher_qr(payout_id: int, db=Depends(get_db)):
     if not payout["ln_payment_hash"]:
         raise HTTPException(500, "Voucher ID chybí v DB")
 
-    # Načti LNURL string z LNbits withdraw extension
     try:
         lnurl_str = await _get_lnurl_withdraw_string(payout["ln_payment_hash"])
     except Exception as e:
         raise HTTPException(502, f"Nelze načíst LNURL z LNbits: {e}")
 
-    # Vygeneruj QR
     qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
-    qr.add_data(lnurl_str.upper())  # LNURL specifikace: uppercase
+    qr.add_data(lnurl_str.upper())
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white")
     buf = io.BytesIO()
@@ -274,8 +267,8 @@ async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
     """Pošle platbu na Lightning adresu. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
-        # 1) Resolve LNURL/LN address → callback URL
-        r = await client.post(f"{LNBITS_URL}/api/v1/lnurlscan/{ln_address}", headers=h)
+        # 1) Resolve LNURL/LN address → callback URL (GET, ne POST)
+        r = await client.get(f"{LNBITS_URL}/api/v1/lnurlscan/{ln_address}", headers=h)
         r.raise_for_status()
         callback = r.json()["callback"]
 
@@ -324,7 +317,6 @@ async def _get_lnurl_withdraw_string(link_id: str) -> str:
         )
         r.raise_for_status()
         data = r.json()
-        # LNbits vrací 'lnurl' nebo jej sestavíme z 'id'
         return data.get("lnurl") or data.get("lnurl_withdraw") or link_id
 
 
