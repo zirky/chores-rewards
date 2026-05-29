@@ -1,6 +1,6 @@
 <template>
   <div>
-    <!-- SETUP – první spuštění, PIN ještě není nastaven -->
+    <!-- SETUP -->
     <div v-if="mode === 'setup'" class="card login-card">
       <h2>🔐 Nastav PIN rodiče</h2>
       <p class="muted">První spuštění – zvol PIN pro rodičovský přístup.</p>
@@ -36,6 +36,85 @@
         <button class="btn btn-ghost btn-sm logout-btn" @click="logout">🚪 Odhlásit</button>
       </div>
 
+      <!-- SEKEPC: SETCHILD -->
+      <div class="card">
+        <div class="section-header">
+          <h2>👦 Správa dětí</h2>
+          <button class="btn btn-primary btn-sm" @click="openChildForm(null)">+ Přidat dítě</button>
+        </div>
+
+        <div v-if="children.length === 0" class="empty">Zatím žádné díti. Přidej první dítě.</div>
+        <table v-else class="table">
+          <thead><tr><th>Jméno</th><th>Lightning adresa</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="child in children" :key="child.id" :class="{ inactive: !child.active }">
+              <td><strong>{{ child.name }}</strong></td>
+              <td>
+                <span v-if="child.ln_address && child.ln_address !== 'string'" class="ln-addr">⚡ {{ child.ln_address }}</span>
+                <span v-else class="muted">nenastavena</span>
+              </td>
+              <td>
+                <span class="method-badge" :class="child.payout_method">
+                  {{ child.payout_method === 'ln_address' ? '⚡ Přímá platba' : '📱 Voucher QR' }}
+                </span>
+              </td>
+              <td><span :class="child.active ? 'badge badge-paid' : 'badge badge-failed'">{{ child.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
+              <td class="actions">
+                <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">✏️ Upravit</button>
+                <button v-if="child.active" class="btn btn-danger btn-sm" @click="deactivate(child)">❌</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Formulář pro přidání/úpravu dítěte -->
+      <div v-if="childForm.show" class="overlay" @click.self="childForm.show = false">
+        <div class="modal">
+          <h3>{{ childForm.id ? 'Upravit dítě' : 'Přidat dítě' }}</h3>
+
+          <label class="form-label">Jméno</label>
+          <input v-model="childForm.name" class="form-input" placeholder="např. Lukáš" />
+
+          <label class="form-label">Metoda výplaty</label>
+          <div class="radio-group">
+            <label class="radio-option" :class="{ active: childForm.payout_method === 'ln_address' }">
+              <input type="radio" v-model="childForm.payout_method" value="ln_address" />
+              ⚡ Přímá platba na Lightning adresu
+            </label>
+            <label class="radio-option" :class="{ active: childForm.payout_method === 'voucher' }">
+              <input type="radio" v-model="childForm.payout_method" value="voucher" />
+              📱 LNURL-withdraw voucher (QR kód)
+            </label>
+          </div>
+
+          <div v-if="childForm.payout_method === 'ln_address'">
+            <label class="form-label">⚡ Lightning adresa</label>
+            <input v-model="childForm.ln_address" class="form-input"
+              placeholder="např. +420704226913@bitlifi.com"
+              :class="{ 'input-error': childForm.ln_address && !isValidLnAddress(childForm.ln_address) }" />
+            <p v-if="childForm.ln_address && !isValidLnAddress(childForm.ln_address)" class="field-hint error">
+              Musí mít formát <code>něco@doména.tld</code>
+            </p>
+            <p v-else class="field-hint">BitLifi: <code>+420XXXXXXXXX@bitlifi.com</code></p>
+          </div>
+          <div v-else>
+            <p class="field-hint">📱 QR kód se zobrazí rodiči po výplatě. Dítě ho naskenuje peněženkou.</p>
+          </div>
+
+          <p v-if="childForm.error" class="error-msg">{{ childForm.error }}</p>
+
+          <div class="modal-actions">
+            <button class="btn btn-ghost" @click="childForm.show = false">Zrušit</button>
+            <button class="btn btn-primary" @click="saveChild"
+              :disabled="!childForm.name || (childForm.payout_method === 'ln_address' && !isValidLnAddress(childForm.ln_address)) || childForm.saving">
+              {{ childForm.saving ? 'Ukládám…' : (childForm.id ? 'Uložit změny' : 'Přidat') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Čeká na schválení -->
       <div class="card">
         <h2>⏳ Čeká na schválení ({{ pending.length }})</h2>
         <div v-if="pending.length === 0" class="empty">Vše schváleno ✓</div>
@@ -55,9 +134,10 @@
         </table>
       </div>
 
+      <!-- Výplata -->
       <div class="card">
         <h2>💸 Výplata odměn</h2>
-        <div v-if="activeChildren.length === 0" class="empty">Žádné aktivní děti. Přidej dítě v nastavení.</div>
+        <div v-if="activeChildren.length === 0" class="empty">Nejdřív přidej aktivní dítě.</div>
         <div v-for="child in activeChildren" :key="child.id" class="child-payout-row">
           <div class="child-info">
             <strong>{{ child.name }}</strong>
@@ -67,19 +147,19 @@
               &middot; {{ balances[child.id].total_czk }} CZK
             </span>
             <span class="muted" v-else>Načítám…</span>
-            <span class="addr" v-if="child.ln_address">⚡ {{ child.ln_address }}</span>
-            <span class="addr voucher-label" v-else>📱 Voucher (QR) fallback</span>
+            <span v-if="child.payout_method === 'ln_address' && child.ln_address && child.ln_address !== 'string'" class="addr">⚡ {{ child.ln_address }}</span>
+            <span v-else class="addr voucher-label">📱 Voucher (QR kód)</span>
           </div>
           <button
             class="btn btn-primary"
             :disabled="!balances[child.id] || balances[child.id].pending_count === 0 || paying[child.id]"
-            @click="startPay(child)"
-          >
+            @click="startPay(child)">
             {{ paying[child.id] ? 'Odesílám…' : 'Vyplatit' }}
           </button>
         </div>
       </div>
 
+      <!-- Historie výplat -->
       <div class="card" v-if="activeChildren.length > 0">
         <h2>📜 Historie výplat</h2>
         <div class="child-tabs" v-if="activeChildren.length > 1">
@@ -98,7 +178,7 @@
               <td><span class="method-badge" :class="p.payout_method">{{ p.payout_method === 'ln_address' ? '⚡ LN' : '📱 QR' }}</span></td>
               <td><span :class="'badge badge-' + p.status">{{ statusLabel(p.status) }}</span></td>
               <td class="actions">
-                <button v-if="p.payout_method === 'ln_address' && p.status === 'paid'"
+                <button v-if="p.payout_method === 'ln_address'"
                   class="btn btn-ghost btn-sm" @click="checkStatus(p)" :disabled="checking[p.id]" title="Ověřit v LNbits">↻</button>
                 <button v-if="p.payout_method === 'voucher'"
                   class="btn btn-ghost btn-sm" @click="showVoucherQr(p)" :disabled="loadingQr[p.id]" title="Zobrazit QR kód">{{ loadingQr[p.id] ? '…' : 'QR' }}</button>
@@ -108,9 +188,11 @@
         </table>
       </div>
 
+      <!-- PIN modal pro potvrzení výplaty -->
       <PinModal v-if="modal.show" :title="modal.title" :message="modal.message"
         ref="pinModalRef" @confirm="onPinConfirm" @cancel="modal.show = false" />
 
+      <!-- QR modal -->
       <div v-if="qrModal.show" class="overlay" @click.self="qrModal.show = false">
         <div class="qr-modal">
           <h3>📱 Voucher QR kód</h3>
@@ -133,85 +215,59 @@ import {
   getPending, approveCompletion, rejectCompletion,
   getChildren, getBalance, payChild,
   getPayoutHistory, getPayoutStatus, getVoucherQr,
-  getRate, parentLogin, setupPin
+  getRate, parentLogin, setupPin,
+  createChild, updateChild, deactivateChild
 } from '../api.js'
 
-// mode: 'login' | 'setup' | 'app'
 const mode         = ref('login')
 const loginPin     = ref('')
 const loginError   = ref('')
 const loginLoading = ref(false)
 
-// Zkontroluj při loadu jestli PIN ještě není nastaven
 onMounted(async () => {
   try {
-    // Zkus přihlásit prázdným PINem – pokud backend vrátí
-    // "PIN není nastaven", přepneme do setup módu
     const r = await fetch('/api/auth/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: '' })
     })
     const data = await r.json()
-    if (data.detail && data.detail.includes('není nastaven')) {
-      mode.value = 'setup'
-    }
-    // jinak zůstáváme v login módu
-  } catch (e) {
-    // backend nedostupný – zůstáváme v login módu
-  }
+    if (data.detail && data.detail.includes('není nastaven')) mode.value = 'setup'
+  } catch (e) {}
 })
 
 async function doSetup() {
   if (!loginPin.value) return
-  loginLoading.value = true
-  loginError.value = ''
+  loginLoading.value = true; loginError.value = ''
   try {
     await setupPin(loginPin.value)
     showToast('PIN nastaven! Nyní se přihlas.', 'ok')
-    mode.value = 'login'
-    loginPin.value = ''
-  } catch (e) {
-    loginError.value = e.message
-  } finally {
-    loginLoading.value = false
-  }
+    mode.value = 'login'; loginPin.value = ''
+  } catch (e) { loginError.value = e.message }
+  finally { loginLoading.value = false }
 }
 
 async function doLogin() {
   if (!loginPin.value) return
-  loginLoading.value = true
-  loginError.value = ''
+  loginLoading.value = true; loginError.value = ''
   try {
     await parentLogin(loginPin.value)
-    mode.value = 'app'
-    loginPin.value = ''
+    mode.value = 'app'; loginPin.value = ''
     await loadAll()
-    if (activeChildren.value.length > 0) {
-      await loadPayoutHistory(activeChildren.value[0])
-    }
+    if (activeChildren.value.length > 0) await loadPayoutHistory(activeChildren.value[0])
   } catch (e) {
-    // Pokud PIN není nastaven – přepni do setup
-    if (e.message && e.message.includes('není nastaven')) {
-      mode.value = 'setup'
-    } else {
-      loginError.value = e.message || 'Chybný PIN'
-    }
-  } finally {
-    loginLoading.value = false
-  }
+    if (e.message?.includes('není nastaven')) mode.value = 'setup'
+    else loginError.value = e.message || 'Chybný PIN'
+  } finally { loginLoading.value = false }
 }
 
 function logout() {
-  window.__parentToken = null
-  mode.value = 'login'
-  pending.value = []
-  children.value = []
-  payoutHistory.value = []
+  window.__parentToken = null; mode.value = 'login'
+  pending.value = []; children.value = []; payoutHistory.value = []
   Object.keys(balances).forEach(k => delete balances[k])
 }
 
-// ── Data ───────────────────────────────────────────────────────────────────────
+// ── Data ──────────────────────────────────────────────────────────────────────
 const pending       = ref([])
 const children      = ref([])
 const balances      = reactive({})
@@ -226,6 +282,11 @@ const modal         = ref({ show: false, title: '', message: '', action: null, t
 const qrModal       = ref({ show: false, qr: '', lnurl: '' })
 const toast         = ref({ show: false, msg: '', type: 'ok' })
 
+// Child form
+const childForm = reactive({
+  show: false, id: null, name: '', payout_method: 'ln_address', ln_address: '', error: '', saving: false
+})
+
 const activeChildren = computed(() => children.value.filter(c => c.active))
 
 async function loadAll() {
@@ -234,8 +295,7 @@ async function loadAll() {
     getChildren().catch(() => []),
     getRate().catch(() => null)
   ])
-  pending.value = p
-  children.value = ch
+  pending.value = p; children.value = ch
   if (r) rate.value = r
   for (const child of ch.filter(c => c.active)) {
     getBalance(child.id).then(b => { balances[child.id] = b }).catch(() => {})
@@ -247,15 +307,72 @@ async function loadPayoutHistory(child) {
   payoutHistory.value = await getPayoutHistory(child.id).catch(() => [])
 }
 
-function childName(id) {
-  return children.value.find(c => c.id === id)?.name || `#${id}`
+// ── Správa dětí ──────────────────────────────────────────────────────────────
+function isValidLnAddress(addr) {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)
 }
+
+function openChildForm(child) {
+  if (child) {
+    childForm.id           = child.id
+    childForm.name         = child.name
+    // Ochrana: pokud je payout_method jinak než 'voucher' nebo 'ln_address', oprav ho
+    childForm.payout_method = (child.payout_method === 'voucher') ? 'voucher' : 'ln_address'
+    // Ochrana: pokud je ln_address literal "string", vymaž ho
+    childForm.ln_address   = (child.ln_address && child.ln_address !== 'string') ? child.ln_address : ''
+  } else {
+    childForm.id           = null
+    childForm.name         = ''
+    childForm.payout_method = 'ln_address'
+    childForm.ln_address   = ''
+  }
+  childForm.error = ''; childForm.saving = false
+  childForm.show  = true
+}
+
+async function saveChild() {
+  childForm.error = ''; childForm.saving = true
+  // Sestav payload: ln_address pouze při módu ln_address, jinak null
+  const payload = {
+    name:          childForm.name.trim(),
+    payout_method: childForm.payout_method,
+    ln_address:    childForm.payout_method === 'ln_address' ? childForm.ln_address.trim() : null
+  }
+  try {
+    if (childForm.id) {
+      await updateChild(childForm.id, payload)
+      showToast('Dítě aktualizováno ✓', 'ok')
+    } else {
+      await createChild(payload)
+      showToast('Dítě přidáno ✓', 'ok')
+    }
+    childForm.show = false
+    await loadAll()
+    if (activeChildren.value.length > 0 && !selectedChild.value) {
+      await loadPayoutHistory(activeChildren.value[0])
+    }
+  } catch (e) {
+    childForm.error = e.message
+  } finally {
+    childForm.saving = false
+  }
+}
+
+async function deactivate(child) {
+  if (!confirm(`Opravdu deaktivovat ${child.name}?`)) return
+  try {
+    await deactivateChild(child.id)
+    showToast(`${child.name} deaktivován`, 'warn')
+    await loadAll()
+  } catch (e) { showToast(e.message, 'err') }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function childName(id) { return children.value.find(c => c.id === id)?.name || `#${id}` }
 function fmt(dt) {
   return dt ? new Date(dt).toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–'
 }
-function statusLabel(s) {
-  return { open: 'Otevřeno', paid: 'Zaplaceno', failed: 'Chyba' }[s] || s
-}
+function statusLabel(s) { return { open: 'Otevřeno', paid: 'Zaplaceno', failed: 'Chyba' }[s] || s }
 
 async function approve(c) {
   try { await approveCompletion(c.id); showToast('Schváleno ✓', 'ok'); await loadAll() }
@@ -267,8 +384,10 @@ async function reject(c) {
 }
 
 function startPay(child) {
-  const bal = balances[child.id]
-  const dest = child.ln_address ? `Lightning adresu ${child.ln_address}` : 'LNURL-withdraw voucher (QR kód)'
+  const bal  = balances[child.id]
+  const dest = (child.payout_method === 'ln_address' && child.ln_address && child.ln_address !== 'string')
+    ? `Lightning adresu ${child.ln_address}`
+    : 'LNURL-withdraw voucher (QR kód)'
   modal.value = { show: true, action: 'pay', target: child,
     title: `Výplata – ${child.name}`,
     message: `Odeslat ${bal.total_sats} sats (${bal.total_czk} CZK) na ${dest}?` }
@@ -282,7 +401,7 @@ async function onPinConfirm(pin) {
       paying[target.id] = true
       const result = await payChild(target.id)
       paying[target.id] = false
-      if (result.id && (!target.ln_address || target.payout_method === 'voucher')) {
+      if (result.id && result.payout_method === 'voucher') {
         await _fetchAndShowQr(result.id)
       } else {
         showToast(`Odesláno ⚡ ${result.total_sats} sats`, 'ok')
@@ -301,15 +420,9 @@ async function checkStatus(payout) {
   checking[payout.id] = true
   try {
     const res = await getPayoutStatus(payout.id)
-    if (res.lnbits_confirmed === true) {
-      showToast('✓ LNbits potvrzuje platbu', 'ok')
-      const idx = payoutHistory.value.findIndex(p => p.id === payout.id)
-      if (idx !== -1) payoutHistory.value[idx].status = res.status
-    } else if (res.lnbits_confirmed === false) {
-      showToast('⚠️ LNbits: platba zatím nezaplacena', 'warn')
-    } else {
-      showToast('LNbits nedostupné', 'warn')
-    }
+    if (res.lnbits_confirmed === true) showToast('✓ LNbits potvrzuje platbu', 'ok')
+    else if (res.lnbits_confirmed === false) showToast('⚠️ LNbits: platba zatím nezaplacena', 'warn')
+    else showToast('LNbits nedostupné', 'warn')
   } catch (e) { showToast(e.message, 'err') }
   finally { checking[payout.id] = false }
 }
@@ -341,18 +454,39 @@ function showToast(msg, type = 'ok') {
 .error-msg { color: #e94560; margin-top: 0.75rem; font-size: 0.9rem; }
 .rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; }
 .logout-btn { font-size: 0.8rem; padding: 0.25rem 0.75rem; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+.section-header h2 { margin: 0; }
 .muted { color: #888; font-style: italic; }
 .empty { color: #888; font-style: italic; padding: 1rem 0; }
+.inactive td { opacity: 0.45; }
+.ln-addr { font-size: 0.85rem; color: #016e5b; font-weight: 500; }
 .addr { font-size: 0.8rem; color: #666; }
 .voucher-label { color: #b07a00; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
 .table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
-.actions { display: flex; gap: 0.4rem; }
+.actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid #f0f0f0; }
 .child-payout-row:last-child { border-bottom: none; }
 .child-info { display: flex; flex-direction: column; gap: 0.2rem; }
 .child-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+/* Form */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.modal { background: #fff; border-radius: 16px; padding: 2rem; width: 90%; max-width: 440px; display: flex; flex-direction: column; gap: 0.75rem; }
+.modal h3 { margin: 0; font-size: 1.2rem; }
+.form-label { font-size: 0.85rem; font-weight: 600; color: #444; margin-bottom: 0; }
+.form-input { padding: 0.5rem 0.75rem; border: 2px solid #ddd; border-radius: 8px; font-size: 1rem; width: 100%; }
+.form-input:focus { outline: none; border-color: #e94560; }
+.form-input.input-error { border-color: #e74c3c; }
+.radio-group { display: flex; flex-direction: column; gap: 0.4rem; }
+.radio-option { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.9rem; border: 2px solid #eee; border-radius: 8px; cursor: pointer; font-size: 0.95rem; transition: border-color .15s; }
+.radio-option.active { border-color: #e94560; background: #fff5f7; }
+.radio-option input[type=radio] { accent-color: #e94560; }
+.field-hint { font-size: 0.8rem; color: #888; margin: 0; }
+.field-hint.error { color: #e74c3c; }
+.field-hint code { background: #f0f0f0; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.8rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+/* Buttons */
 .btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; }
 .btn-sm { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
 .btn-primary { background: #e94560; color: #fff; }
@@ -366,12 +500,14 @@ function showToast(msg, type = 'ok') {
 .badge-failed { background: #f8d7da; color: #721c24; }
 .method-badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 6px; background: #f0f0f0; }
 .method-badge.voucher { background: #fff3cd; color: #856404; }
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.method-badge.ln_address { background: #d4edda; color: #155724; }
+/* QR modal */
 .qr-modal { background: #fff; border-radius: 16px; padding: 2rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; max-width: 320px; width: 90%; }
 .qr-modal h3 { margin: 0; font-size: 1.2rem; }
 .qr-hint { font-size: 0.85rem; color: #666; text-align: center; margin: 0; }
 .qr-img { border-radius: 8px; border: 1px solid #eee; }
 .lnurl-str { font-size: 0.65rem; color: #aaa; word-break: break-all; text-align: center; max-width: 280px; }
+/* Toast */
 .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); padding: 0.6rem 1.4rem; border-radius: 9999px; font-size: 0.9rem; font-weight: 500; z-index: 200; animation: fadein .2s ease; }
 .toast-ok { background: #d4edda; color: #155724; }
 .toast-warn { background: #fff3cd; color: #856404; }
