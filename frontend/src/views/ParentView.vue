@@ -62,7 +62,7 @@
               <td class="actions">
                 <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">✏️ Upravit</button>
                 <button v-if="child.active" class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">⏸</button>
-                <button v-if="!child.active" class="btn btn-danger btn-sm" @click="confirmDelete(child)" title="Trvale vymazat">🗑️</button>
+                <button class="btn btn-danger btn-sm" @click="confirmDelete(child)" title="Trvale vymazat">🗑️</button>
               </td>
             </tr>
           </tbody>
