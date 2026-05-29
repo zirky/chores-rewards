@@ -3,7 +3,7 @@
     <!-- Hlavička s jménem dítěte -->
     <div class="card child-header">
       <h2>👋 Ahoj, {{ childName }}!</h2>
-      <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
+      <p class="subtitle">Splně úkoly a vydělávej saty ⚡</p>
     </div>
 
     <!-- Moje úkoly -->
@@ -53,21 +53,23 @@
       <div v-if="historyLoading" class="muted">Načítám…</div>
       <div v-else-if="history.length === 0" class="empty-state">
         <span class="empty-icon">🗒️</span>
-        <p>Zatím žádné záznamy. Splň první úkol!</p>
+        <p>Zatím žádné záznamy. Splně první úkol!</p>
       </div>
-      <table v-else class="table">
-        <thead>
-          <tr><th>Úkol</th><th>Stav</th><th>Odměna</th><th>Datum</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="c in history" :key="c.id">
-            <td>{{ c.task_title }}</td>
-            <td><span :class="'badge badge-' + c.status">{{ statusLabel(c.status) }}</span></td>
-            <td>{{ c.reward_czk ? c.reward_czk + ' Kč' : '–' }}</td>
-            <td>{{ fmt(c.submitted_at) }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr><th>Úkol</th><th>Stav</th><th>Odměna</th><th>Datum</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="c in history" :key="c.id">
+              <td>{{ c.task_title }}</td>
+              <td><span :class="'badge badge-' + c.status">{{ statusLabel(c.status) }}</span></td>
+              <td>{{ c.reward_czk ? c.reward_czk + ' Kč' : '–' }}</td>
+              <td>{{ fmt(c.submitted_at) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
@@ -135,6 +137,9 @@ const settledSats = computed(() =>
 .muted { color: #888; font-style: italic; padding: 1rem 0; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: #888; }
 .empty-icon  { font-size: 2.5rem; }
+/* scrollovatelná tabulka */
+.table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
+.table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
 .table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; }
