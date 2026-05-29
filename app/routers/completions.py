@@ -22,10 +22,33 @@ async def submit_completion(
             raise HTTPException(404, "Dítě nenalezeno")
 
     async with db.execute(
-        "SELECT id FROM tasks WHERE id=? AND active=1", (body.task_id,)
+        "SELECT id, daily_limit FROM tasks WHERE id=? AND active=1", (body.task_id,)
     ) as cur:
-        if not await cur.fetchone():
-            raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
+        task = await cur.fetchone()
+    if not task:
+        raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
+
+    # Kontrola denního limitu (daily_limit > 0 znamená omezení)
+    daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
+    if daily_limit > 0:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        async with db.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM task_completions
+            WHERE child_id = ? AND task_id = ?
+              AND date(submitted_at) = ?
+              AND status != 'rejected'
+            """,
+            (body.child_id, body.task_id, today)
+        ) as cur:
+            row = await cur.fetchone()
+        if row["cnt"] >= daily_limit:
+            limit_label = f"{daily_limit}×" if daily_limit > 1 else "jednou"
+            raise HTTPException(
+                429,
+                f"Tento úkol lze dnes splnit nejvýše {limit_label}. Zkus to zítra!"
+            )
 
     async with db.execute(
         "INSERT INTO task_completions (child_id, task_id, status) VALUES (?, ?, 'submitted')",
@@ -58,7 +81,6 @@ async def get_pending(db=Depends(get_db)):
 
 @router.get("/history/{child_id}", summary="Historie splněných úkolů dítěte (veřejné)")
 async def get_history(child_id: int, db=Depends(get_db)):
-    """Verejný endpoint – dítě vidí jen svoji historii (filtr podle child_id)."""
     async with db.execute(
         "SELECT id FROM children WHERE id=?", (child_id,)
     ) as cur:

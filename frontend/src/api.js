@@ -1,187 +1,59 @@
-const BASE = import.meta.env.VITE_API_URL || ''
+const BASE = '/api'
 
-// ── Auth ────────────────────────────────────────────────────────────────────
+function token() { return window.__parentToken || '' }
 
-export async function setupPin(pin) {
-  const r = await fetch(`${BASE}/api/auth/setup`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pin })
+async function apiFetch(path, opts = {}) {
+  const res = await fetch(BASE + path, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
+      ...(opts.headers || {}),
+    },
+    ...opts,
   })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'Setup PINu selhal') }
-  return r.json()
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try { const d = await res.json(); msg = d.detail || JSON.stringify(d) } catch {}
+    throw new Error(msg)
+  }
+  const ct = res.headers.get('content-type') || ''
+  if (ct.includes('application/json')) return res.json()
+  return res.text()
 }
 
+// ── Auth ──────────────────────────────────────────────────────────────────────
+export async function setupPin(pin) {
+  return apiFetch('/auth/setup', { method: 'POST', body: JSON.stringify({ pin }) })
+}
 export async function parentLogin(pin) {
-  const r = await fetch(`${BASE}/api/auth/verify`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pin })
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'Login selhal') }
-  const data = await r.json()
+  const data = await apiFetch('/auth/verify', { method: 'POST', body: JSON.stringify({ pin }) })
   window.__parentToken = data.access_token
   return data
 }
 
-function authHeaders() {
-  return window.__parentToken
-    ? { 'Authorization': `Bearer ${window.__parentToken}`, 'Content-Type': 'application/json' }
-    : { 'Content-Type': 'application/json' }
-}
+// ── Children ──────────────────────────────────────────────────────────────────
+export function getChildren()             { return apiFetch('/children/') }
+export function createChild(body)         { return apiFetch('/children/', { method: 'POST', body: JSON.stringify(body) }) }
+export function updateChild(id, body)     { return apiFetch(`/children/${id}`, { method: 'PATCH', body: JSON.stringify(body) }) }
+export function deactivateChild(id)       { return apiFetch(`/children/${id}/deactivate`, { method: 'PATCH' }) }
+export function deleteChild(id)           { return apiFetch(`/children/${id}`, { method: 'DELETE' }) }
 
-// ── Tasks ───────────────────────────────────────────────────────────────────
+// ── Tasks ─────────────────────────────────────────────────────────────────────
+export function getTasks()                { return apiFetch('/tasks/') }
+export function getAllTasks()             { return apiFetch('/tasks/all') }
+export function createTask(body)          { return apiFetch('/tasks/', { method: 'POST', body: JSON.stringify(body) }) }
+export function updateTask(id, body)      { return apiFetch(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }) }
+export function deleteTask(id)            { return apiFetch(`/tasks/${id}`, { method: 'DELETE' }) }
 
-export async function getTasks(childId) {
-  const url = childId ? `${BASE}/api/tasks/?child_id=${childId}` : `${BASE}/api/tasks/`
-  const r = await fetch(url)
-  if (!r.ok) throw new Error('getTasks selhal')
-  return r.json()
-}
+// ── Completions ───────────────────────────────────────────────────────────────
+export function getPending()              { return apiFetch('/completions/pending') }
+export function approveCompletion(id)     { return apiFetch(`/completions/${id}/approve`, { method: 'PATCH', body: JSON.stringify({}) }) }
+export function rejectCompletion(id)      { return apiFetch(`/completions/${id}/reject`,  { method: 'PATCH', body: JSON.stringify({}) }) }
 
-export async function createTask(payload) {
-  const r = await fetch(`${BASE}/api/tasks/`, {
-    method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'createTask selhal') }
-  return r.json()
-}
-
-export async function updateTask(taskId, payload) {
-  const r = await fetch(`${BASE}/api/tasks/${taskId}`, {
-    method: 'PATCH', headers: authHeaders(), body: JSON.stringify(payload)
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'updateTask selhal') }
-  return r.json()
-}
-
-export async function deleteTask(taskId) {
-  const r = await fetch(`${BASE}/api/tasks/${taskId}`, {
-    method: 'DELETE', headers: authHeaders()
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'deleteTask selhal') }
-  return r.json()
-}
-
-// ── Completions ─────────────────────────────────────────────────────────────
-
-export async function submitCompletion(childId, taskId) {
-  const r = await fetch(`${BASE}/api/completions`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ child_id: childId, task_id: taskId })
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'submitCompletion selhal') }
-  return r.json()
-}
-
-export async function getPending() {
-  const r = await fetch(`${BASE}/api/completions/pending`, { headers: authHeaders() })
-  if (!r.ok) throw new Error('getPending selhal')
-  return r.json()
-}
-
-export async function getHistory(childId) {
-  const r = await fetch(`${BASE}/api/completions/history/${childId}`)
-  if (!r.ok) throw new Error('getHistory selhal')
-  return r.json()
-}
-
-export async function approveCompletion(id, note = '') {
-  const r = await fetch(`${BASE}/api/completions/${id}/approve`, {
-    method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ note })
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'approveCompletion selhal') }
-  return r.json()
-}
-
-export async function rejectCompletion(id, note = '') {
-  const r = await fetch(`${BASE}/api/completions/${id}/reject`, {
-    method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ note })
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'rejectCompletion selhal') }
-  return r.json()
-}
-
-// ── Children ────────────────────────────────────────────────────────────────
-
-export async function getChildrenPublic() {
-  const r = await fetch(`${BASE}/api/children/public`)
-  if (!r.ok) throw new Error('getChildrenPublic selhal')
-  return r.json()
-}
-
-export async function getChildren() {
-  const r = await fetch(`${BASE}/api/children/`, { headers: authHeaders() })
-  if (!r.ok) throw new Error('getChildren selhal')
-  return r.json()
-}
-
-export async function createChild(payload) {
-  const r = await fetch(`${BASE}/api/children/`, {
-    method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'createChild selhal') }
-  return r.json()
-}
-
-export async function updateChild(childId, payload) {
-  const r = await fetch(`${BASE}/api/children/${childId}`, {
-    method: 'PATCH', headers: authHeaders(), body: JSON.stringify(payload)
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'updateChild selhal') }
-  return r.json()
-}
-
-export async function deactivateChild(childId) {
-  const r = await fetch(`${BASE}/api/children/${childId}/deactivate`, {
-    method: 'PATCH', headers: authHeaders()
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'deactivateChild selhal') }
-  return r.json()
-}
-
-export async function deleteChild(childId) {
-  const r = await fetch(`${BASE}/api/children/${childId}`, {
-    method: 'DELETE', headers: authHeaders()
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'deleteChild selhal') }
-  return r.json()
-}
-
-// ── Settlements / Payouts ──────────────────────────────────────────────────
-
-export async function getBalance(childId) {
-  const r = await fetch(`${BASE}/api/settlements/balance/${childId}`, { headers: authHeaders() })
-  if (!r.ok) throw new Error('getBalance selhal')
-  return r.json()
-}
-
-export async function payChild(childId) {
-  const r = await fetch(`${BASE}/api/settlements/pay/${childId}`, {
-    method: 'POST', headers: authHeaders()
-  })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'payChild selhal') }
-  return r.json()
-}
-
-export async function getPayoutStatus(payoutId) {
-  const r = await fetch(`${BASE}/api/settlements/status/${payoutId}`, { headers: authHeaders() })
-  if (!r.ok) throw new Error('getPayoutStatus selhal')
-  return r.json()
-}
-
-export async function getVoucherQr(payoutId) {
-  const r = await fetch(`${BASE}/api/settlements/voucher-qr/${payoutId}`, { headers: authHeaders() })
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'getVoucherQr selhal') }
-  return r.json()
-}
-
-export async function getPayoutHistory(childId) {
-  const r = await fetch(`${BASE}/api/settlements/history/${childId}`, { headers: authHeaders() })
-  if (!r.ok) throw new Error('getPayoutHistory selhal')
-  return r.json()
-}
-
-export async function getRate() {
-  const r = await fetch(`${BASE}/api/settlements/rate`)
-  if (!r.ok) throw new Error('getRate selhal')
-  return r.json()
-}
+// ── Settlements / Payouts ─────────────────────────────────────────────────────
+export function getBalance(childId)       { return apiFetch(`/settlements/balance/${childId}`) }
+export function payChild(childId)         { return apiFetch(`/settlements/pay/${childId}`, { method: 'POST' }) }
+export function getPayoutHistory(childId) { return apiFetch(`/settlements/history/${childId}`) }
+export function getPayoutStatus(id)       { return apiFetch(`/settlements/status/${id}`) }
+export function getVoucherQr(id)          { return apiFetch(`/settlements/voucher-qr/${id}`) }
+export function getRate()                 { return apiFetch('/settlements/rate') }

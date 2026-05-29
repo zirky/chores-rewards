@@ -20,8 +20,8 @@ class TokenResponse(BaseModel):
 
 class ChildCreate(BaseModel):
     name: str
-    payout_method: str = "ln_address"   # výchozí: přímý Lightning payout
-    ln_address: Optional[str] = None    # např. alias@bitlifi.com
+    payout_method: str = "ln_address"
+    ln_address: Optional[str] = None
 
 class ChildResponse(BaseModel):
     id: int
@@ -37,12 +37,14 @@ class TaskCreate(BaseModel):
     title: str
     reward_czk: float = Field(gt=0, description="Odměna v CZK (např. 5.00)")
     sort_order: int = 0
+    daily_limit: int = Field(default=1, ge=0, description="Max splnění za den (0 = neomezeno)")
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
     reward_czk: Optional[float] = Field(default=None, gt=0)
     active: Optional[bool] = None
     sort_order: Optional[int] = None
+    daily_limit: Optional[int] = Field(default=None, ge=0)
 
 class TaskResponse(BaseModel):
     id: int
@@ -50,6 +52,7 @@ class TaskResponse(BaseModel):
     reward_czk: float
     active: bool
     sort_order: int
+    daily_limit: int = 1
 
 
 # --- Completions ---
@@ -82,9 +85,9 @@ class PayoutResponse(BaseModel):
     child_id: int
     total_sats: int
     total_czk: float
-    pending_count: int = 0              # počet nevyplacených completions
-    status: str                         # 'open' | 'paid' | 'failed'
-    ln_payment_hash: Optional[str] = None  # payment_hash (přímý) nebo voucher ID (fallback)
+    pending_count: int = 0
+    status: str
+    ln_payment_hash: Optional[str] = None
     paid_at: Optional[str] = None
 
 
@@ -92,4 +95,4 @@ class PayoutResponse(BaseModel):
 
 class RateResponse(BaseModel):
     rate_czk_per_btc: float
-    source: str  # 'cache' nebo 'coingecko'
+    source: str

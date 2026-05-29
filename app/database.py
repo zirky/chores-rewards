@@ -4,12 +4,9 @@ import os
 DB_PATH     = os.getenv("DB_PATH",     "/app/data/chores.db")
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "sql", "init.sql")
 
-# Migrace pro DB vytvořené před aktuální verzí.
-# Každý příkaz je bezpečně ignorován pokud sloupec / tabulka již existuje.
 MIGRATIONS = [
-    # v0.2 – pro starší DB bez payout_id na task_completions
+    # v0.2
     "ALTER TABLE task_completions ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
-    # v0.2 – pro starší DB bez tabulky payouts
     """
     CREATE TABLE IF NOT EXISTS payouts (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,11 +21,7 @@ MIGRATIONS = [
         paid_at          TEXT
     )
     """,
-    # v0.3 – week_key byl původně NOT NULL; nyní volitelný (settlement bez fixního týdne)
-    # SQLite nepodporuje DROP NOT NULL, takže použijeme alternativu:
-    # přidáme nový sloupec week_key2 nullable a přesuneme data
-    # -- jednodušší: novou DB vytvoří init.sql správně; pro existující DB
-    # musíme tabulku přejmenovat a znovu vytvořit
+    # v0.3
     """
     CREATE TABLE IF NOT EXISTS task_completions_new (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,11 +51,12 @@ MIGRATIONS = [
     "ALTER TABLE task_completions RENAME TO task_completions_old",
     "ALTER TABLE task_completions_new RENAME TO task_completions",
     "DROP TABLE IF EXISTS task_completions_old",
+    # v0.4 – daily_limit na tasks
+    "ALTER TABLE tasks ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 1",
 ]
 
 
 async def get_db() -> aiosqlite.Connection:
-    """Dependency – vrátí připojení k databázi."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("PRAGMA foreign_keys = ON")
@@ -70,7 +64,6 @@ async def get_db() -> aiosqlite.Connection:
 
 
 async def init_db():
-    """Spustí init.sql a případné migrace při startu aplikace."""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("PRAGMA foreign_keys = ON")
 
@@ -83,6 +76,6 @@ async def init_db():
                 await db.execute(sql.strip())
                 await db.commit()
             except Exception:
-                pass  # sloupec / tabulka již existuje – v pořádku
+                pass
 
         await db.commit()
