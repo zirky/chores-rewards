@@ -53,6 +53,14 @@ MIGRATIONS = [
     "DROP TABLE IF EXISTS task_completions_old",
     # v0.4 – daily_limit na tasks
     "ALTER TABLE tasks ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 1",
+    # v0.5 – btc_rate_cache
+    """
+    CREATE TABLE IF NOT EXISTS btc_rate_cache (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        rate_czk   REAL NOT NULL,
+        fetched_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+    )
+    """,
 ]
 
 
