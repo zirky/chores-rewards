@@ -3,7 +3,7 @@
     <!-- Hlavička s jménem dítěte -->
     <div class="card child-header">
       <h2>👋 Ahoj, {{ childName }}!</h2>
-      <p class="subtitle">Splně úkoly a vydělávej saty ⚡</p>
+      <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
     </div>
 
     <!-- Moje úkoly -->
@@ -34,7 +34,7 @@
         </div>
         <div class="stat">
           <span class="stat-value">{{ approvedSats }}</span>
-          <span class="stat-label">Sats ke sbíru</span>
+          <span class="stat-label">Sats ke schválení</span>
         </div>
         <div class="stat">
           <span class="stat-value">{{ approvedCzk }} Kč</span>
@@ -53,7 +53,7 @@
       <div v-if="historyLoading" class="muted">Načítám…</div>
       <div v-else-if="history.length === 0" class="empty-state">
         <span class="empty-icon">🗒️</span>
-        <p>Zatím žádné záznamy. Splně první úkol!</p>
+        <p>Zatím žádné záznamy. Splň první úkol!</p>
       </div>
       <div v-else class="table-scroll">
         <table class="table">
