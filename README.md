@@ -162,7 +162,7 @@ Copy-Item .\data\chores.db .\data\chores.db.backup
 |--------|---------|-------|
 | Lightning Address | `jmeno@domain.com` | Standardní LN adresa |
 | Bitlifi alias | `jmeno@bitlifi.com` | Bitlifi uživatelský alias |
-| Bitlifi tel. číslo | `+420704226913@bitlifi.com` | Bitlifi přes tel. číslo |
+| Bitlifi tel. číslo | `+4207xxxxxx@bitlifi.com` | Bitlifi přes tel. číslo |
 
 ---
 
