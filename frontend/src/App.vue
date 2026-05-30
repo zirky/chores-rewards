@@ -11,7 +11,7 @@
     <main>
       <!-- Výběr dítěte (pouze v dětském pohledu) -->
       <div v-if="view === 'child'" class="child-selector card">
-        <label class="selector-label">Kdo si to?</label>
+        <label class="selector-label">Kdo jsi?</label>
         <div class="selector-buttons">
           <button
             v-for="child in children"
