@@ -34,7 +34,7 @@
         </div>
         <div class="stat">
           <span class="stat-value">{{ approvedSats }}</span>
-          <span class="stat-label">Sats ke schválení</span>
+          <span class="stat-label">Sats ke proplacení</span>
         </div>
         <div class="stat">
           <span class="stat-value">{{ approvedCzk }} Kč</span>
