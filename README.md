@@ -68,8 +68,8 @@ Počkej ~30 sekund než se vše sestaví a spustí.
 
 ### 4. Otevři v prohlížeči
 
-- **Dětský pohled:** http://localhost:3000
-- **Rodičovský panel:** http://localhost:3000 → klikni na 🔒 ikonu
+- **Dětský pohled:** http://localhost:5173
+- **Rodičovský panel:** http://localhost:5173 → klikni na 🔒 ikonu
 
 ### 5. První přihlášení
 
@@ -134,7 +134,7 @@ chores-rewards/
 
 | Služba | Port | Popis |
 |--------|------|-------|
-| Frontend (Vue) | 3000 | Webové rozhraní |
+| Frontend (Vue) | 5137 | Webové rozhraní |
 | Backend (FastAPI) | 8000 | REST API |
 
 ---
