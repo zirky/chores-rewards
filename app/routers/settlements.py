@@ -307,7 +307,7 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, child_name: str = "
         r = await client.get(callback, params={
     "amount": amount_sats * 1000,
     "comment": f"Odmena {child_name} – {amount_sats} sats"
-})
+        })
         print(f"[_pay_ln_address] invoice response {r.status_code}: {r.text[:300]}", flush=True)
         r.raise_for_status()
         bolt11 = r.json()["pr"]
