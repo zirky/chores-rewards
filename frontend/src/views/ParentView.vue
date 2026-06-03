@@ -90,7 +90,7 @@
           <div v-if="childForm.payout_method === 'ln_address'">
             <label class="form-label">⚡ Lightning adresa</label>
             <input v-model="childForm.ln_address" class="form-input"
-              placeholder="např. +420704226913@bitlifi.com"
+              placeholder="např. jmeno@bitlifi.com nebo +420XXXXXXXXX@bitlifi.com"
               :class="{ 'input-error': childForm.ln_address && !isValidLnAddress(childForm.ln_address) }" />
             <p v-if="childForm.ln_address && !isValidLnAddress(childForm.ln_address)" class="field-hint error">
               Musí mít formát <code>něco@doména.tld</code>
