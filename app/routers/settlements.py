@@ -18,7 +18,7 @@ LNBITS_URL       = os.getenv("LNBITS_URL", "https://legend.lnbits.com").rstrip("
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
 async def _child_or_404(child_id: int, db):
     async with db.execute(
@@ -47,7 +47,7 @@ async def _approved_unpaid(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# ── Endpointy ─────────────────────────────────────────────────────────────────────
+# ── Endpointy ───────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC/CZK kurz")
 async def get_rate():
@@ -250,7 +250,7 @@ async def payout_history(child_id: int, db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-# ── LNbits helpers ──────────────────────────────────────────────────────────────────
+# ── LNbits helpers ───────────────────────────────────────────────────────────────────────────────────────
 
 def _lnbits_headers() -> dict:
     if not LNBITS_ADMIN_KEY:
@@ -266,9 +266,7 @@ def _is_bitlifi(address: str) -> bool:
 def _bitlifi_identifier(address: str) -> str:
     """
     Vrátí identifier pro Bitlifi LNURL endpoint.
-    +420704226913@bitlifi.com  →  +420704226913
-    zirkonov@bitlifi.com       →  zirkonov
-    +420704226913              →  +420704226913
+    Formáty: tel@bitlifi.com → tel, alias@bitlifi.com → alias, +tel → +tel
     """
     return address.split("@")[0]
 
@@ -304,7 +302,7 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, child_name: str = "
         callback = await _resolve_lnurl_pay(ln_address)
         print(f"[_pay_ln_address] callback={callback}, sats={amount_sats}", flush=True)
 
-                r = await client.get(callback, params={
+        r = await client.get(callback, params={
             "amount": amount_sats * 1000,
             "comment": f"Odměna za domácí práce: {amount_sats} sats"
         })
