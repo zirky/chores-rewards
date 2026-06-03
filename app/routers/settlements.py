@@ -304,9 +304,9 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, child_name: str = "
         callback = await _resolve_lnurl_pay(ln_address)
         print(f"[_pay_ln_address] callback={callback}, sats={amount_sats}", flush=True)
 
-        r = await client.get(callback, params={
-    "amount": amount_sats * 1000,
-    "comment": f"Odmena {child_name} – {amount_sats} sats"
+                r = await client.get(callback, params={
+            "amount": amount_sats * 1000,
+            "comment": f"Odměna za domácí práce: {amount_sats} sats"
         })
         print(f"[_pay_ln_address] invoice response {r.status_code}: {r.text[:300]}", flush=True)
         r.raise_for_status()
