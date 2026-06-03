@@ -101,7 +101,7 @@ async def pay_child(child_id: int, db=Depends(get_db)):
 
     if ln_address and payout_method == "ln_address":
         try:
-            payment_hash = await _pay_ln_address(ln_address, total_sats)
+            payment_hash = await _pay_ln_address(ln_address, total_sats, child["name"])
         except Exception as e:
             print(f"[pay_child ERROR] {e}\n{traceback.format_exc()}", flush=True)
             raise HTTPException(502, f"LNbits platba selhala: {e}")
@@ -297,14 +297,17 @@ async def _resolve_lnurl_pay(address: str) -> str:
             return r.json()["callback"]
 
 
-async def _pay_ln_address(ln_address: str, amount_sats: int) -> str:
+async def _pay_ln_address(ln_address: str, amount_sats: int, child_name: str = "") -> str:
     """Pošle platbu na Lightning adresu nebo Bitlifi. Vrátí payment_hash."""
     h = _lnbits_headers()
     async with httpx.AsyncClient(timeout=20) as client:
         callback = await _resolve_lnurl_pay(ln_address)
         print(f"[_pay_ln_address] callback={callback}, sats={amount_sats}", flush=True)
 
-        r = await client.get(callback, params={"amount": amount_sats * 1000})
+        r = await client.get(callback, params={
+    "amount": amount_sats * 1000,
+    "comment": f"Odmena {child_name} – {amount_sats} sats"
+})
         print(f"[_pay_ln_address] invoice response {r.status_code}: {r.text[:300]}", flush=True)
         r.raise_for_status()
         bolt11 = r.json()["pr"]
