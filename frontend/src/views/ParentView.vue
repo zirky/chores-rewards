@@ -31,7 +31,11 @@
     <!-- HLAVNÍ ROZHRANÍ -->
     <template v-else-if="mode === 'app'">
       <div class="card rate-card">
-        <span v-if="rate">⚡ BTC/CZK: {{ rate.rate_czk_per_btc.toLocaleString('cs-CZ') }}</span>
+        <span v-if="rate" class="rate-values">
+          ⚡ BTC/CZK: {{ rate.rate_czk_per_btc.toLocaleString('cs-CZ') }}
+          <span class="rate-sep">·</span>
+          BTC/USD: {{ rate.rate_usd_per_btc.toLocaleString('en-US') }}
+        </span>
         <span v-else class="muted">Načítám kurz…</span>
         <button class="btn btn-ghost btn-sm logout-btn" @click="logout">🚪 Odhlásit</button>
       </div>
@@ -606,6 +610,8 @@ function showToast(msg, type = 'ok') {
 .error-msg { color: #e94560; margin-top: 0.5rem; font-size: 0.9rem; }
 .warning-text { color: #b07a00; font-weight: 600; }
 .rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+.rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.rate-sep { color: #555; }
 .logout-btn { font-size: 0.8rem; padding: 0.25rem 0.75rem; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .section-header h2 { margin: 0; }
