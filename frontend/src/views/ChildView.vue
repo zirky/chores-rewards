@@ -57,6 +57,25 @@
       </div>
     </div>
 
+    <!-- Graf výdělků -->
+    <div class="card">
+      <div class="chart-header">
+        <h2>📈 Výdělky</h2>
+        <div class="period-toggle">
+          <button :class="['btn-period', earningsPeriod === 'week' ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
+          <button :class="['btn-period', earningsPeriod === 'month' ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
+        </div>
+      </div>
+      <div v-if="earningsLoading" class="muted">Načítám graf…</div>
+      <div v-else-if="earnings.length === 0" class="empty-state">
+        <span class="empty-icon">📊</span>
+        <p>Zatím žádné schválené výdělky.</p>
+      </div>
+      <div v-else class="chart-wrap">
+        <canvas ref="chartCanvas"></canvas>
+      </div>
+    </div>
+
     <!-- Historie -->
     <div class="card">
       <h2>📊 Můj postup</h2>
@@ -85,9 +104,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
-import { getTasks, getHistory, getRate } from '../api.js'
+import { getTasks, getHistory, getRate, getEarnings } from '../api.js'
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -96,12 +115,17 @@ const props = defineProps({
 
 const tasks          = ref([])
 const history        = ref([])
+const earnings       = ref([])
 const loading        = ref(true)
 const historyLoading = ref(false)
+const earningsLoading = ref(false)
+const earningsPeriod = ref('week')
 const rate           = ref(null)
+const chartCanvas    = ref(null)
+let chartInstance    = null
 
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadHistory(), loadRate()])
+  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadEarnings()])
   loading.value = false
 })
 
@@ -117,6 +141,64 @@ async function loadHistory() {
 
 async function loadRate() {
   try { rate.value = await getRate() } catch {}
+}
+
+async function loadEarnings() {
+  earningsLoading.value = true
+  try {
+    earnings.value = await getEarnings(props.childId, earningsPeriod.value)
+    await nextTick()
+    renderChart()
+  } catch {}
+  finally { earningsLoading.value = false }
+}
+
+async function switchPeriod(p) {
+  earningsPeriod.value = p
+  await loadEarnings()
+}
+
+function renderChart() {
+  if (!chartCanvas.value || earnings.value.length === 0) return
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null }
+
+  const labels = earnings.value.map(r => {
+    const d = new Date(r.day)
+    return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
+  })
+  const data = earnings.value.map(r => Number(r.total_czk) || 0)
+
+  chartInstance = new window.Chart(chartCanvas.value, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Výdělky (Kč)',
+        data,
+        backgroundColor: 'rgba(233, 69, 96, 0.7)',
+        borderColor: '#e94560',
+        borderWidth: 1,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.parsed.y} Kč`
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { callback: v => v + ' Kč' }
+        }
+      }
+    }
+  })
 }
 
 function fmt(dt) {
@@ -152,7 +234,6 @@ const settledSats = computed(() =>
 .muted { color: #888; font-style: italic; padding: 1rem 0; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: #888; }
 .empty-icon  { font-size: 2.5rem; }
-/* kurz BTC */
 .rate-card {
   background: #1a1a2e;
   color: #ccc;
@@ -165,19 +246,16 @@ const settledSats = computed(() =>
 }
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: #555; }
-/* scrollovatelná tabulka */
 .table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
 .table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
 .table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; }
-/* stats */
 .stats .stat-row { display: flex; gap: 1.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
 .stat { display: flex; flex-direction: column; gap: 0.15rem; min-width: 100px; }
 .stat-value  { font-size: 1.8rem; font-weight: 700; color: #e94560; }
 .stat-value.settled { color: #0d6efd; }
 .stat-label  { font-size: 0.78rem; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
-/* skeleton loader */
 .skeleton-list { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0; }
 .skeleton-row  {
   height: 2.5rem;
@@ -190,10 +268,27 @@ const settledSats = computed(() =>
   0%   { background-position: -200% 0; }
   100% { background-position:  200% 0; }
 }
-/* badges */
 .badge { padding: 0.2rem 0.6rem; border-radius: 9999px; font-size: 0.8rem; font-weight: 600; }
 .badge-submitted { background: #fff3cd; color: #856404; }
 .badge-approved  { background: #d4edda; color: #155724; }
 .badge-rejected  { background: #f8d7da; color: #721c24; }
 .badge-settled   { background: #cce5ff; color: #004085; }
+/* Graf */
+.chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+.chart-header h2 { margin: 0; }
+.period-toggle { display: flex; gap: 0.4rem; }
+.btn-period {
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  border: 2px solid #e94560;
+  background: transparent;
+  color: #e94560;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.btn-period.active { background: #e94560; color: #fff; }
+.chart-wrap { position: relative; max-height: 260px; }
+.chart-wrap canvas { max-height: 260px; }
 </style>

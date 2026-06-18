@@ -62,3 +62,8 @@ export function getPayoutHistory(childId) { return apiFetch(`/settlements/histor
 export function getPayoutStatus(id)       { return apiFetch(`/settlements/status/${id}`) }
 export function getVoucherQr(id)          { return apiFetch(`/settlements/voucher-qr/${id}`) }
 export function getRate()                 { return apiFetch('/settlements/rate') }
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+export function getEarnings(childId, period = 'week') {
+  return apiFetch(`/stats/earnings/${childId}?period=${period}`)
+}
