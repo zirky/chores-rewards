@@ -64,6 +64,7 @@
         <div class="period-toggle">
           <button :class="['btn-period', earningsPeriod === 'week' ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
           <button :class="['btn-period', earningsPeriod === 'month' ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
+          <button :class="['btn-period', earningsPeriod === 'all' ? 'active' : '']" @click="switchPeriod('all')">Vše</button>
         </div>
       </div>
       <div v-if="earningsLoading" class="muted">Načítám graf…</div>
@@ -104,7 +105,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
 import { getTasks, getHistory, getRate, getEarnings } from '../api.js'
 
@@ -113,16 +114,16 @@ const props = defineProps({
   childName: { type: String, default: 'tebe' }
 })
 
-const tasks          = ref([])
-const history        = ref([])
-const earnings       = ref([])
-const loading        = ref(true)
-const historyLoading = ref(false)
+const tasks           = ref([])
+const history         = ref([])
+const earnings        = ref([])
+const loading         = ref(true)
+const historyLoading  = ref(false)
 const earningsLoading = ref(false)
-const earningsPeriod = ref('week')
-const rate           = ref(null)
-const chartCanvas    = ref(null)
-let chartInstance    = null
+const earningsPeriod  = ref('all')
+const rate            = ref(null)
+const chartCanvas     = ref(null)
+let chartInstance     = null
 
 onMounted(async () => {
   await Promise.all([loadTasks(), loadHistory(), loadRate(), loadEarnings()])
@@ -273,7 +274,6 @@ const settledSats = computed(() =>
 .badge-approved  { background: #d4edda; color: #155724; }
 .badge-rejected  { background: #f8d7da; color: #721c24; }
 .badge-settled   { background: #cce5ff; color: #004085; }
-/* Graf */
 .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
 .chart-header h2 { margin: 0; }
 .period-toggle { display: flex; gap: 0.4rem; }
