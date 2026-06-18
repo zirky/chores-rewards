@@ -148,10 +148,14 @@ async function loadEarnings() {
   earningsLoading.value = true
   try {
     earnings.value = await getEarnings(props.childId, earningsPeriod.value)
+  } catch {}
+  finally {
+    earningsLoading.value = false
+    // Wait for Vue to render the canvas (v-else branch) before drawing
+    await nextTick()
     await nextTick()
     renderChart()
-  } catch {}
-  finally { earningsLoading.value = false }
+  }
 }
 
 async function switchPeriod(p) {
