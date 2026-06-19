@@ -72,6 +72,75 @@
     </div>
     <div v-else-if="streakLoading" class="card muted">Načítám streak…</div>
 
+    <!-- SIMULACE -->
+    <div class="card sim-card">
+      <div class="sim-header">
+        <h2>🧪 Simulace streaku</h2>
+        <button class="btn-sim" :disabled="simLoading" @click="runSimulation">
+          {{ simLoading ? 'Probíhá…' : 'Spustit simulaci' }}
+        </button>
+      </div>
+
+      <div v-if="simError" class="sim-error">❌ {{ simError }}</div>
+
+      <div v-if="simResult" class="sim-result">
+        <div class="sim-meta">
+          <span class="sim-badge">✅ OK</span>
+          <span>Schválené dny: <strong>{{ simResult.approved_days_count }}</strong></span>
+          <span>Task ID: <strong>{{ simResult.task_id_used }}</strong></span>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title">Streakové runy</div>
+          <table class="sim-table">
+            <thead>
+              <tr>
+                <th>Start</th><th>Konec</th><th>Dní</th><th>Max/den</th><th>Stav</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in simResult.runs" :key="i" :class="{ 'run-open': !r.closed }">
+                <td>{{ r.start }}</td>
+                <td>{{ r.end }}</td>
+                <td><strong>{{ r.days }}</strong></td>
+                <td>{{ r.max_per_day }}</td>
+                <td>
+                  <span :class="r.closed ? 'badge-closed' : 'badge-open'">
+                    {{ r.closed ? 'Uzavřen' : 'Běží ▶' }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title">Zapsané bonusy</div>
+          <div v-if="simResult.bonuses_written.length === 0" class="sim-empty">
+            Žádné bonusy (žádný run není uzavřen na milníku).
+          </div>
+          <table v-else class="sim-table">
+            <thead>
+              <tr>
+                <th>Run od</th><th>Dní runu</th><th>Milník</th><th>Faktor</th><th>Sats</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(b, i) in simResult.bonuses_written" :key="i">
+                <td>{{ b.run_start }}</td>
+                <td>{{ b.run_days }}</td>
+                <td>{{ b.milestone_days }}</td>
+                <td>× {{ b.factor }}</td>
+                <td><strong class="sats">{{ b.sats }} ⚡</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div v-else-if="!simLoading" class="sim-hint">Klikni na tlačítko a otestuj výpočet streak bonusů.</div>
+    </div>
+
     <div class="card">
       <h2>📝 Moje úkoly</h2>
       <div v-if="loading" class="skeleton-list">
@@ -179,6 +248,11 @@ const rate            = ref(null)
 const chartCanvas     = ref(null)
 let chartInstance     = null
 
+// Simulace
+const simLoading = ref(false)
+const simResult  = ref(null)
+const simError   = ref(null)
+
 const todayStr = new Date().toISOString().slice(0, 10)
 
 onMounted(async () => {
@@ -204,7 +278,6 @@ async function loadEarnings() {
   earningsLoading.value = true
   try {
     const res = await getEarnings(props.childId, earningsPeriod.value)
-    // API vrací { child_id, child_name, period, data: [...] }
     earnings.value = Array.isArray(res) ? res : (res.data ?? [])
   } catch {
     earnings.value = []
@@ -232,6 +305,27 @@ async function loadStreak() {
   finally { streakLoading.value = false }
 }
 
+async function runSimulation() {
+  simLoading.value = true
+  simResult.value  = null
+  simError.value   = null
+  try {
+    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+    const res = await fetch(`${apiBase}/api/simulate/streak/${props.childId}`, { method: 'POST' })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || `HTTP ${res.status}`)
+    }
+    simResult.value = await res.json()
+    // Znovu načíst streak widget po simulaci
+    await loadStreak()
+  } catch (e) {
+    simError.value = e.message
+  } finally {
+    simLoading.value = false
+  }
+}
+
 async function onSubmitted() {
   await loadHistory()
   await loadStreak()
@@ -245,13 +339,11 @@ async function switchPeriod(p) {
 function formatLabel(r) {
   const label = r.label ?? ''
   if (earningsPeriod.value === 'current_month' || earningsPeriod.value === 'all') {
-    // label je 'YYYY-MM'
     const parts = label.split('-')
     if (parts.length === 2) {
       return MONTH_NAMES[parseInt(parts[1]) - 1] + ' ' + parts[0]
     }
   }
-  // label je 'YYYY-MM-DD'
   const d = new Date(label + 'T12:00:00')
   return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
 }
@@ -403,14 +495,97 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
   transition: width 0.5s ease;
 }
 .streak-progress-text { font-size: 0.75rem; color: #888; text-align: right; }
-
 .streak-demo-hint {
   margin-top: 0.5rem;
   font-size: 0.72rem;
   color: #f9a825;
   opacity: 0.7;
 }
-/* ─────────────────────────────────────────────────── */
+
+/* ── Simulace ─────────────────────────────────────────── */
+.sim-card {
+  border: 2px dashed #2a2a4a;
+  background: #0f0f1e;
+  color: #e0e0e0;
+  border-radius: 16px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+.sim-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.sim-header h2 { margin: 0; font-size: 1.1rem; }
+.btn-sim {
+  padding: 0.4rem 1.1rem;
+  border-radius: 9999px;
+  background: #e94560;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  border: none;
+  cursor: pointer;
+  transition: background .15s;
+}
+.btn-sim:hover:not(:disabled) { background: #c73652; }
+.btn-sim:disabled { opacity: 0.5; cursor: not-allowed; }
+.sim-hint { color: #666; font-size: 0.9rem; font-style: italic; }
+.sim-error { color: #e94560; font-size: 0.9rem; margin-bottom: 0.5rem; }
+.sim-result { display: flex; flex-direction: column; gap: 1rem; }
+.sim-meta {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.9rem;
+  color: #bbb;
+  flex-wrap: wrap;
+}
+.sim-badge {
+  background: #1a3a1a;
+  color: #4caf50;
+  padding: 0.15rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.sim-section-title {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #888;
+  margin-bottom: 0.5rem;
+}
+.sim-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.sim-table th {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #2a2a4a;
+  color: #aaa;
+  font-weight: 600;
+}
+.sim-table td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #1e1e30;
+  color: #ddd;
+}
+.run-open td { color: #f9a825; }
+.badge-closed {
+  background: #1a3a1a; color: #4caf50;
+  padding: 0.1rem 0.5rem; border-radius: 9999px; font-size: 0.78rem;
+}
+.badge-open {
+  background: #3a2a00; color: #f9a825;
+  padding: 0.1rem 0.5rem; border-radius: 9999px; font-size: 0.78rem;
+}
+.sats { color: #f9a825; }
+.sim-empty { color: #666; font-size: 0.88rem; font-style: italic; }
+/* ──────────────────────────────────────────────────────── */
 
 .table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
 .table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
