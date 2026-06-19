@@ -64,6 +64,7 @@
         <div class="period-toggle">
           <button :class="['btn-period', earningsPeriod === 'week' ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
           <button :class="['btn-period', earningsPeriod === 'month' ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
+          <button :class="['btn-period', earningsPeriod === 'current_month' ? 'active' : '']" @click="switchPeriod('current_month')">Měsíc</button>
           <button :class="['btn-period', earningsPeriod === 'all' ? 'active' : '']" @click="switchPeriod('all')">Vše</button>
         </div>
       </div>
@@ -151,7 +152,6 @@ async function loadEarnings() {
   } catch {}
   finally {
     earningsLoading.value = false
-    // Wait for Vue to render the canvas (v-else branch) before drawing
     await nextTick()
     await nextTick()
     renderChart()
