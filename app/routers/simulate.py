@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException
 from app.database import get_db
 from app.routers.streak import (
@@ -12,28 +13,26 @@ router = APIRouter()
 
 @router.post("/streak/{child_id}", summary="Simulace: vlož celý měsíc streak dat a vypočítej bonusy")
 async def simulate_streak(child_id: int, db=Depends(get_db)):
-    # Ověř že dítě existuje
+    if os.getenv("ENV", "production") != "development":
+        raise HTTPException(403, "Simulace je dostupná pouze v DEV módu (ENV=development).")
+
     async with db.execute("SELECT id FROM children WHERE id = ?", (child_id,)) as cur:
         if not await cur.fetchone():
             raise HTTPException(404, f"Dítě id={child_id} neexistuje.")
 
-    # Zajisti výchozí streak konfiguraci
     await ensure_default_config(child_id, db)
 
-    # Zjisti první existující aktivní úkol
     async with db.execute("SELECT id FROM tasks WHERE active = 1 ORDER BY id LIMIT 1") as cur:
         task_row = await cur.fetchone()
     if not task_row:
         raise HTTPException(400, "Nejsou žádné aktivní úkoly.")
     task_id = task_row["id"]
 
-    # Smaž starou simulaci pro červen
     await db.execute(
         """
         DELETE FROM task_completions
         WHERE child_id = ?
           AND strftime('%Y-%m', submitted_at) = '2026-06'
-          AND reward_sats IS NULL
         """,
         (child_id,)
     )
@@ -55,14 +54,11 @@ async def simulate_streak(child_id: int, db=Depends(get_db)):
              f"{day_str} 20:00:00")
         )
 
-    # Run A: 1.-3.6.
     for day in range(1, 4):
         await ins(f"2026-06-{day:02d}", 10)
-    # Run B: 5.-7.6., 2x/den
     for day in range(5, 8):
         for h in range(2):
             await ins(f"2026-06-{day:02d}", 10 + h)
-    # Run C: 9.-30.6.
     for day in range(9, 16):
         await ins(f"2026-06-{day:02d}", 10)
     for day in range(16, 23):
@@ -74,7 +70,6 @@ async def simulate_streak(child_id: int, db=Depends(get_db)):
 
     await db.commit()
 
-    # --- DEBUG: zjisti co vidí compute_streaks_in_month ---
     today = date.today()
     approved_days = await get_approved_days_in_month(child_id, 2026, 6, db)
     runs = compute_streaks_in_month(approved_days, 2026, 6, up_to_day=today)
