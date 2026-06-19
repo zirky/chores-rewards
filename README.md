@@ -8,11 +8,32 @@ Dítě plní úkoly → rodič schválí → sats se automaticky pošlou na Ligh
 
 ## Funkce
 
-- 👦 **Dětský pohled** – přehled úkolů, odesílání splnění, history odměn
+- 👦 **Dětský pohled** – přehled úkolů, odesílání splnění, historie odměn, streak přehled
 - 👨‍👧 **Rodičovský panel** – správa dětí, úkolů, schvalování splnění, vyplácení
 - ⚡ **Lightning platby** – výplata přes Lightning Address nebo Bitlifi (tel. číslo / alias)
-- 📊 **Historie** – přehled všech výplat a splněných úkolů
-- 🔒 **PIN ochrana** – rodičovský panel chráněný PINem s lockoutem
+- 💱 **BTC kurz (CZK + USD)** – aktuální kurz z CoinGecko s 60minutovou cache, zobrazen v obou pohledech
+- 🔥 **Streak systém** – dítě buduje denní sérii splněných úkolů a získává bonusové sats
+- 📊 **Statistiky** – přehled všech výplat a splněných úkolů
+- 🔒 **PIN ochrana** – rodičovský panel chráněný PINem s lockoutem a auto-logout po 1 minutě nečinnosti
+
+---
+
+## Streak systém
+
+Streak odměňuje dítě za konzistentní plnění úkolů každý den v měsíci.
+
+- **Milníky** (výchozí): 3 dny → 100 sats, 7 dní → 300 sats, 14 dní → 750 sats, 30 dní → 2 000 sats
+- **Multiplikátor**: závisí na nejlepším dni runu (počet splněných úkolů v jeden den):
+
+| Nejlepší den runu | Multiplikátor |
+|-------------------|---------------|
+| 1 úkol/den | 1.0× |
+| ≥ 1.5 úkolu/den | 1.3× |
+| ≥ 2.0 úkolů/den | 1.6× |
+| ≥ 2.5 úkolu/den | 2.0× |
+
+- Bonusy se uzavírají na konci měsíce a čekají na schválení rodiče
+- Milníky i multiplikátory jsou konfigurovatelné v rodičovském panelu per dítě
 
 ---
 
@@ -119,8 +140,16 @@ services:
 chores-rewards/
 ├── app/              # Backend – FastAPI (Python)
 │   ├── routers/      # API endpointy
+│   │   ├── auth.py
+│   │   ├── tasks.py
+│   │   ├── children.py
+│   │   ├── completions.py
+│   │   ├── settlements.py
+│   │   ├── stats.py
+│   │   └── streak.py
 │   ├── models.py     # Pydantic modely
 │   ├── auth.py       # PIN autentizace, JWT tokeny
+│   ├── coingecko.py  # BTC kurz (CZK + USD) s cache
 │   └── database.py   # SQLite připojení a migrace
 ├── frontend/         # Frontend – Vue 3
 │   └── src/
@@ -134,7 +163,7 @@ chores-rewards/
 
 | Služba | Port | Popis |
 |--------|------|-------|
-| Frontend (Vue) | 5137 | Webové rozhraní |
+| Frontend (Vue) | 5173 | Webové rozhraní |
 | Backend (FastAPI) | 8000 | REST API |
 
 ---
