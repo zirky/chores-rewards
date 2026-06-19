@@ -51,9 +51,9 @@ MIGRATIONS = [
     "ALTER TABLE task_completions RENAME TO task_completions_old",
     "ALTER TABLE task_completions_new RENAME TO task_completions",
     "DROP TABLE IF EXISTS task_completions_old",
-    # v0.4 – daily_limit na tasks
+    # v0.4
     "ALTER TABLE tasks ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 1",
-    # v0.5 – btc_rate_cache
+    # v0.5
     """
     CREATE TABLE IF NOT EXISTS btc_rate_cache (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,8 +61,38 @@ MIGRATIONS = [
         fetched_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
     )
     """,
-    # v0.6 – přidat rate_usd do btc_rate_cache
+    # v0.6
     "ALTER TABLE btc_rate_cache ADD COLUMN rate_usd REAL NOT NULL DEFAULT 0",
+    # v0.7 – streak systém
+    """
+    CREATE TABLE IF NOT EXISTS streak_milestones (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        child_id  INTEGER NOT NULL REFERENCES children(id),
+        days      INTEGER NOT NULL,
+        base_sats INTEGER NOT NULL,
+        UNIQUE(child_id, days)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS streak_multipliers (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        child_id  INTEGER NOT NULL REFERENCES children(id),
+        min_avg   REAL    NOT NULL,
+        factor    REAL    NOT NULL,
+        UNIQUE(child_id, min_avg)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS streak_bonuses (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        child_id     INTEGER NOT NULL REFERENCES children(id),
+        streak_days  INTEGER NOT NULL,
+        avg_per_day  REAL    NOT NULL DEFAULT 0,
+        sats         INTEGER NOT NULL,
+        status       TEXT    NOT NULL DEFAULT 'pending',
+        created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
 ]
 
 
