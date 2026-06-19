@@ -93,6 +93,11 @@ MIGRATIONS = [
         created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
     )
     """,
+    # v0.8 – streak bonusy: měsíční cyklus + payout vazba
+    "ALTER TABLE streak_bonuses ADD COLUMN month_key TEXT",
+    "ALTER TABLE streak_bonuses ADD COLUMN run_start TEXT",
+    "ALTER TABLE streak_bonuses ADD COLUMN run_end   TEXT",
+    "ALTER TABLE streak_bonuses ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
 ]
 
 
