@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, timedelta
 
 from app.database import get_db
 from app.models import CompletionCreate, CompletionReview, CompletionResponse
@@ -14,7 +14,14 @@ from app.routers.streak import (
 router = APIRouter()
 
 
-@router.post("", summary="Dítě nahlásí splnění úkolu")
+def _week_bounds(d: date):
+    """Vrati (pondeli, nedele) tydne obsahujiciho datum d (ISO tyden)."""
+    monday = d - timedelta(days=d.weekday())
+    sunday = monday + timedelta(days=6)
+    return monday, sunday
+
+
+@router.post("", summary="Dite nahlasi splneni ukolu")
 async def submit_completion(
     body: CompletionCreate,
     db=Depends(get_db)
@@ -23,18 +30,20 @@ async def submit_completion(
         "SELECT id FROM children WHERE id=? AND active=1", (body.child_id,)
     ) as cur:
         if not await cur.fetchone():
-            raise HTTPException(404, "Dítě nenalezeno")
+            raise HTTPException(404, "Dite nenalezeno")
 
     async with db.execute(
-        "SELECT id, daily_limit FROM tasks WHERE id=? AND active=1", (body.task_id,)
+        "SELECT id, daily_limit, weekly_limit FROM tasks WHERE id=? AND active=1", (body.task_id,)
     ) as cur:
         task = await cur.fetchone()
     if not task:
-        raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
+        raise HTTPException(404, "Ukol nenalezen nebo neni aktivni")
 
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # --- Denni limit ---
     daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
     if daily_limit > 0:
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         async with db.execute(
             """
             SELECT COUNT(*) AS cnt
@@ -43,14 +52,38 @@ async def submit_completion(
               AND date(submitted_at) = ?
               AND status != 'rejected'
             """,
-            (body.child_id, body.task_id, today)
+            (body.child_id, body.task_id, today_str)
         ) as cur:
             row = await cur.fetchone()
         if row["cnt"] >= daily_limit:
-            limit_label = f"{daily_limit}×" if daily_limit > 1 else "jednou"
+            limit_label = f"{daily_limit}x" if daily_limit > 1 else "jednou"
             raise HTTPException(
                 429,
-                f"Tento úkol lze dnes splníit nejvýše {limit_label}. Zkus to zítra!"
+                f"Tento ukol lze dnes splnit nejvyse {limit_label}. Zkus to zitra!"
+            )
+
+    # --- Tydenni limit ---
+    weekly_limit = task["weekly_limit"] if task["weekly_limit"] is not None else 0
+    if weekly_limit > 0:
+        today = datetime.now(timezone.utc).date()
+        monday, sunday = _week_bounds(today)
+        async with db.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM task_completions
+            WHERE child_id = ? AND task_id = ?
+              AND date(submitted_at) >= ?
+              AND date(submitted_at) <= ?
+              AND status != 'rejected'
+            """,
+            (body.child_id, body.task_id, monday.isoformat(), sunday.isoformat())
+        ) as cur:
+            row = await cur.fetchone()
+        if row["cnt"] >= weekly_limit:
+            limit_label = f"{weekly_limit}x" if weekly_limit > 1 else "jednou"
+            raise HTTPException(
+                429,
+                f"Tento ukol lze tento tyden splnit nejvyse {limit_label}. Zkus to pristi tyden!"
             )
 
     async with db.execute(
@@ -62,7 +95,7 @@ async def submit_completion(
     return {"id": completion_id, "status": "submitted"}
 
 
-@router.get("/pending", summary="Rodič: seznam čekajících na schválení",
+@router.get("/pending", summary="Rodic: seznam cekajicich na schvaleni",
             dependencies=[Depends(require_parent)])
 async def get_pending(db=Depends(get_db)):
     async with db.execute(
@@ -82,13 +115,13 @@ async def get_pending(db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-@router.get("/history/{child_id}", summary="Historie splněných úkolů dítěte (veřejné)")
+@router.get("/history/{child_id}", summary="Historie splnenych ukolu ditete (verejne)")
 async def get_history(child_id: int, db=Depends(get_db)):
     async with db.execute(
         "SELECT id FROM children WHERE id=?", (child_id,)
     ) as cur:
         if not await cur.fetchone():
-            raise HTTPException(404, "Dítě nenalezeno")
+            raise HTTPException(404, "Dite nenalezeno")
 
     async with db.execute(
         """
@@ -107,7 +140,7 @@ async def get_history(child_id: int, db=Depends(get_db)):
 
 
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
-    """Společná logika: zapíše bonusy za všechny uzavřené runy v aktuálním měsíci."""
+    """Spolecna logika: zapise bonusy za vsechny uzavrene runy v aktualnim mesici."""
     today = date.today()
     approved_days = await get_approved_days_in_month(child_id, today.year, today.month, db)
     runs = compute_streaks_in_month(approved_days, today.year, today.month, up_to_day=today)
@@ -128,8 +161,7 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
             ) as cur:
                 exists = (await cur.fetchone())[0]
             if not exists:
-                # Použij max_per_day pro multiplikátor
-                factor = await get_multiplier_factor(child_id, run["max_per_day"], db)
+                factor = await get_multiplier_factor(child_id, run["last_day_count"], db)
                 sats = round(m["base_sats"] * factor)
                 await db.execute(
                     """
@@ -137,13 +169,13 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
                         (child_id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end)
                     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
                     """,
-                    (child_id, m["days"], run["max_per_day"], sats,
+                    (child_id, m["days"], float(run["last_day_count"]), sats,
                      month_key, run_start_str, run["end"].isoformat())
                 )
     await db.commit()
 
 
-@router.patch("/{completion_id}/approve", summary="Rodič: schválí úkol",
+@router.patch("/{completion_id}/approve", summary="Rodic: schvali ukol",
               dependencies=[Depends(require_parent)])
 async def approve_completion(
     completion_id: int,
@@ -164,13 +196,13 @@ async def approve_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze schválit – aktuální stav: {row['status']}")
+        raise HTTPException(400, f"Nelze schvalit – aktualni stav: {row['status']}")
 
     try:
         rate = await get_btc_czk_rate()
         reward_sats = czk_to_sats(row["reward_czk"], rate)
     except Exception as e:
-        raise HTTPException(503, f"Nepodařilo se získat BTC kurz: {e}")
+        raise HTTPException(503, f"Nepodarilo se ziskat BTC kurz: {e}")
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     await db.execute(
@@ -202,7 +234,7 @@ async def approve_completion(
     }
 
 
-@router.patch("/{completion_id}/reject", summary="Rodič: zamítne úkol",
+@router.patch("/{completion_id}/reject", summary="Rodic: zamitne ukol",
               dependencies=[Depends(require_parent)])
 async def reject_completion(
     completion_id: int,
@@ -217,7 +249,7 @@ async def reject_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze zamítnout – aktuální stav: {row['status']}")
+        raise HTTPException(400, f"Nelze zamitnou – aktualni stav: {row['status']}")
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     await db.execute(

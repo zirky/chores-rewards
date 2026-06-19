@@ -63,7 +63,7 @@ MIGRATIONS = [
     """,
     # v0.6
     "ALTER TABLE btc_rate_cache ADD COLUMN rate_usd REAL NOT NULL DEFAULT 0",
-    # v0.7 – streak systém
+    # v0.7 – streak system
     """
     CREATE TABLE IF NOT EXISTS streak_milestones (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,11 +93,13 @@ MIGRATIONS = [
         created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
     )
     """,
-    # v0.8 – streak bonusy: měsíční cyklus + payout vazba
+    # v0.8 – streak bonusy: mesicni cyklus + payout vazba
     "ALTER TABLE streak_bonuses ADD COLUMN month_key TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN run_start TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN run_end   TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
+    # v0.9 – tydeni limit ukolu
+    "ALTER TABLE tasks ADD COLUMN weekly_limit INTEGER NOT NULL DEFAULT 0",
 ]
 
 

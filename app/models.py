@@ -35,9 +35,10 @@ class ChildResponse(BaseModel):
 
 class TaskCreate(BaseModel):
     title: str
-    reward_czk: float = Field(gt=0, description="Odměna v CZK (např. 5.00)")
+    reward_czk: float = Field(gt=0, description="Odmena v CZK (napr. 5.00)")
     sort_order: int = 0
-    daily_limit: int = Field(default=1, ge=0, description="Max splnění za den (0 = neomezeno)")
+    daily_limit: int = Field(default=1, ge=0, description="Max splneni za den (0 = neomezeno)")
+    weekly_limit: int = Field(default=0, ge=0, description="Max splneni za tyden (0 = neaktivni)")
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
@@ -45,6 +46,7 @@ class TaskUpdate(BaseModel):
     active: Optional[bool] = None
     sort_order: Optional[int] = None
     daily_limit: Optional[int] = Field(default=None, ge=0)
+    weekly_limit: Optional[int] = Field(default=None, ge=0)
 
 class TaskResponse(BaseModel):
     id: int
@@ -53,6 +55,7 @@ class TaskResponse(BaseModel):
     active: bool
     sort_order: int
     daily_limit: int = 1
+    weekly_limit: int = 0
 
 
 # --- Completions ---
@@ -78,7 +81,7 @@ class CompletionResponse(BaseModel):
     review_note: Optional[str] = None
 
 
-# --- Payouts (dříve Settlements) ---
+# --- Payouts (drive Settlements) ---
 
 class PayoutResponse(BaseModel):
     id: Optional[int] = None
