@@ -8,26 +8,17 @@ DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "tes
 
 
 async def _delete_seed_data(db):
-    """Smaže seed data ve správném pořadí (respektuje FK)."""
-    # Smaž completions navázané na seed úkoly NEBO seed děti NEBO označené review_note
-    await db.execute(
-        """
-        DELETE FROM task_completions
-        WHERE review_note = 'seed'
-           OR task_id IN (SELECT id FROM tasks WHERE title LIKE '[SEED]%')
-           OR child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%')
-        """
-    )
-    # Payouts navázané na seed děti
+    """Smaže seed data – dočasně vypne FK pro bezpečné mazání."""
+    await db.execute("PRAGMA foreign_keys = OFF")
+    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed' OR child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%') OR task_id IN (SELECT id FROM tasks WHERE title LIKE '[SEED]%')")
     try:
-        await db.execute(
-            "DELETE FROM payouts WHERE child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%')"
-        )
+        await db.execute("DELETE FROM payouts WHERE child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%')")
     except Exception:
         pass
-    # Nyní již nic neblokuje smazaní tasks a children
     await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
     await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
+    await db.commit()
+    await db.execute("PRAGMA foreign_keys = ON")
     await db.commit()
 
 
@@ -169,13 +160,6 @@ async def delete_seed(db=Depends(get_db)):
 
 @router.get("/earnings/{child_id}", summary="Graf výdělků dítěte")
 async def earnings(child_id: int, period: str = "current_month", db=Depends(get_db)):
-    """
-    period:
-      'week'          - posledních 7 dní (po dnech)
-      'month'         - posledních 30 dní (po dnech)
-      'current_month' - posledních 12 měsíců (po měsících)  ← výchozí
-      'all'           - všechna data (po měsících)
-    """
     if period not in ("week", "month", "current_month", "all"):
         raise HTTPException(400, "period musí být 'week', 'month', 'current_month' nebo 'all'")
 
