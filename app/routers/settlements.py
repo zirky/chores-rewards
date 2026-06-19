@@ -13,7 +13,6 @@ from app.coingecko import get_btc_rates, czk_to_sats
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-# Strip trailing slash aby nevznikalo double-slash v URL
 LNBITS_URL       = os.getenv("LNBITS_URL", "https://legend.lnbits.com").rstrip("/")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
@@ -32,7 +31,7 @@ async def _child_or_404(child_id: int, db):
 
 
 async def _approved_unpaid(child_id: int, db) -> list[dict]:
-    """Schválené, dosud nevyplacené completions."""
+    """Schválené, dosud nevyplacené task completions."""
     async with db.execute(
         """
         SELECT tc.id, tc.reward_czk, tc.reward_sats
@@ -47,11 +46,26 @@ async def _approved_unpaid(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+async def _approved_streak_bonuses(child_id: int, db) -> list[dict]:
+    """Schválené (rodiče), dosud nevyplacené streak bonusy."""
+    async with db.execute(
+        """
+        SELECT id, sats
+        FROM   streak_bonuses
+        WHERE  child_id = ?
+          AND  status   = 'approved'
+          AND  payout_id IS NULL
+        """,
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
+
+
 # ── Endpointy ───────────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC kurz (CZK + USD)")
 async def get_rate():
-    """Veřejný endpoint – nevyadžuje auth."""
     try:
         rate_czk, rate_usd = await get_btc_rates()
     except Exception as e:
@@ -68,14 +82,37 @@ async def get_rate():
 async def get_balance(child_id: int, db=Depends(get_db)):
     await _child_or_404(child_id, db)
     rows = await _approved_unpaid(child_id, db)
+    streak_rows = await _approved_streak_bonuses(child_id, db)
+    total_sats = sum(r["reward_sats"] or 0 for r in rows) + sum(r["sats"] for r in streak_rows)
     return PayoutResponse(
         id=None,
         child_id=child_id,
-        total_sats=sum(r["reward_sats"] or 0 for r in rows),
+        total_sats=total_sats,
         total_czk=round(sum(r["reward_czk"] or 0 for r in rows), 2),
-        pending_count=len(rows),
+        pending_count=len(rows) + len(streak_rows),
         status="open",
     )
+
+
+@router.get(
+    "/pending-bonuses/{child_id}",
+    summary="Nevyplacené streak bonusy ke schválení rodiče",
+    dependencies=[Depends(require_parent)]
+)
+async def get_pending_bonuses(child_id: int, db=Depends(get_db)):
+    """Vrátí streak bonusy ve stavu 'pending' — čekají na schválení rodiče."""
+    await _child_or_404(child_id, db)
+    async with db.execute(
+        """
+        SELECT id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end, created_at
+        FROM streak_bonuses
+        WHERE child_id = ? AND status = 'pending'
+        ORDER BY month_key, run_start
+        """,
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
 
 
 @router.post(
@@ -87,11 +124,12 @@ async def get_balance(child_id: int, db=Depends(get_db)):
 async def pay_child(child_id: int, db=Depends(get_db)):
     child = await _child_or_404(child_id, db)
     rows  = await _approved_unpaid(child_id, db)
+    streak_rows = await _approved_streak_bonuses(child_id, db)
 
-    if not rows:
+    if not rows and not streak_rows:
         raise HTTPException(400, "Žádné schválené nevyplacené odměny")
 
-    total_sats    = sum(r["reward_sats"] or 0 for r in rows)
+    total_sats    = sum(r["reward_sats"] or 0 for r in rows) + sum(r["sats"] for r in streak_rows)
     total_czk     = round(sum(r["reward_czk"] or 0 for r in rows), 2)
     ln_address    = child["ln_address"]
     payout_method = child["payout_method"] or "ln_address"
@@ -125,11 +163,22 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     ) as cur:
         payout_id = (await cur.fetchone())["id"]
 
-    ids_ph = ",".join(["?"] * len(rows))
-    await db.execute(
-        f"UPDATE task_completions SET status='settled', settled_at=?, payout_id=? WHERE id IN ({ids_ph})",
-        [now, payout_id] + [r["id"] for r in rows]
-    )
+    # Označ task completions jako settled
+    if rows:
+        ids_ph = ",".join(["?"] * len(rows))
+        await db.execute(
+            f"UPDATE task_completions SET status='settled', settled_at=?, payout_id=? WHERE id IN ({ids_ph})",
+            [now, payout_id] + [r["id"] for r in rows]
+        )
+
+    # Označ streak bonusy jako paid
+    if streak_rows:
+        bonus_ids_ph = ",".join(["?"] * len(streak_rows))
+        await db.execute(
+            f"UPDATE streak_bonuses SET status='paid', payout_id=? WHERE id IN ({bonus_ids_ph})",
+            [payout_id] + [r["id"] for r in streak_rows]
+        )
+
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('payout', ?, ?)",
         (payout_id, f"child={child_id}, sats={total_sats}, method={payout_method}")
@@ -163,6 +212,7 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
         raise HTTPException(404, "Payout nenalezen")
 
     payout = dict(row)
+    confirmed = None
 
     if payout["payout_method"] == "ln_address" and payout["ln_payment_hash"]:
         try:
@@ -187,8 +237,6 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
 # ── LNbits helpers ──────────────────────────────────────────────────────────────────────────────
 
 async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -> str:
-    """Odešle platbu na Lightning adresu přes LNbits a vrátí payment_hash."""
-    # 1. Resolve LNURL
     local, domain = ln_address.split("@")
     lnurl_endpoint = f"https://{domain}/.well-known/lnurlp/{local}"
 
@@ -197,8 +245,8 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -
         r.raise_for_status()
         lnurl_data = r.json()
 
-        min_sendable = lnurl_data.get("minSendable", 1000)   # msat
-        max_sendable = lnurl_data.get("maxSendable", 10**12)  # msat
+        min_sendable = lnurl_data.get("minSendable", 1000)
+        max_sendable = lnurl_data.get("maxSendable", 10**12)
         callback     = lnurl_data["callback"]
 
         amount_msat = amount_sats * 1000
@@ -208,13 +256,11 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -
                 f"({min_sendable//1000}–{max_sendable//1000} sats)"
             )
 
-        # 2. Získej invoice
         cb_r = await client.get(callback, params={"amount": amount_msat, "comment": description[:144]})
         cb_r.raise_for_status()
         invoice_data = cb_r.json()
         payment_request = invoice_data["pr"]
 
-        # 3. Zaplať přes LNbits
         pay_r = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
             headers={"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"},
@@ -226,7 +272,6 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -
 
 
 async def _create_lnurl_withdraw(amount_sats: int, label: str) -> str:
-    """Vytvoří LNURL-withdraw voucher v LNbits a vrátí jeho jedinečný hash."""
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.post(
             f"{LNBITS_URL}/withdraw/api/v1/links",
@@ -246,7 +291,6 @@ async def _create_lnurl_withdraw(amount_sats: int, label: str) -> str:
 
 
 async def _check_lnbits_payment(payment_hash: str) -> bool:
-    """Ověří stav platby v LNbits. Vrátí True/False nebo vyhodí výjimku."""
     async with httpx.AsyncClient(timeout=10.0) as client:
         r = await client.get(
             f"{LNBITS_URL}/api/v1/payments/{payment_hash}",

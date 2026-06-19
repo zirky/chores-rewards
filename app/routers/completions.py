@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 
 from app.database import get_db
 from app.models import CompletionCreate, CompletionReview, CompletionResponse
 from app.auth import require_parent
 from app.coingecko import get_btc_czk_rate, czk_to_sats
+from app.routers.streak import maybe_close_previous_month, compute_streaks_in_month, get_approved_days_in_month, get_milestones_achieved, get_multiplier_factor, close_month_bonuses
 
 router = APIRouter()
 
@@ -28,7 +29,6 @@ async def submit_completion(
     if not task:
         raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
 
-    # Kontrola denního limitu (daily_limit > 0 znamená omezení)
     daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
     if daily_limit > 0:
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -112,7 +112,7 @@ async def approve_completion(
 ):
     async with db.execute(
         """
-        SELECT tc.id, tc.status, t.reward_czk
+        SELECT tc.id, tc.status, tc.child_id, tc.submitted_at, t.reward_czk
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
         WHERE tc.id = ?
@@ -147,6 +147,47 @@ async def approve_completion(
         (completion_id, f"rate={rate}, sats={reward_sats}")
     )
     await db.commit()
+
+    # --- Lazy close: uzavři předchozí měsíc pokud je potřeba ---
+    child_id = row["child_id"]
+    submitted_date = date.fromisoformat(row["submitted_at"][:10])
+    await maybe_close_previous_month(child_id, submitted_date, db)
+
+    # --- Zkontroluj streak v aktuálním měsíci a zapiš bonusy za přerušené runy ---
+    today = date.today()
+    approved_days = await get_approved_days_in_month(child_id, today.year, today.month, db)
+    runs = compute_streaks_in_month(approved_days, today.year, today.month, up_to_day=today)
+    month_key = f"{today.year:04d}-{today.month:02d}"
+
+    for run in runs:
+        if not run["closed"]:
+            continue
+        # Zkontroluj zda bonus za tento run+milestone ještě nebyl zapsán
+        run_start_str = run["start"].isoformat()
+        milestones = await get_milestones_achieved(child_id, run["days"], db)
+        for m in milestones:
+            async with db.execute(
+                """
+                SELECT COUNT(*) FROM streak_bonuses
+                WHERE child_id = ? AND month_key = ? AND run_start = ? AND streak_days = ?
+                """,
+                (child_id, month_key, run_start_str, m["days"])
+            ) as cur:
+                exists = (await cur.fetchone())[0]
+            if not exists:
+                factor = await get_multiplier_factor(child_id, run["avg_per_day"], db)
+                sats = round(m["base_sats"] * factor)
+                await db.execute(
+                    """
+                    INSERT INTO streak_bonuses
+                        (child_id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end)
+                    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+                    """,
+                    (child_id, m["days"], run["avg_per_day"], sats,
+                     month_key, run_start_str, run["end"].isoformat())
+                )
+    await db.commit()
+
     return {
         "id": completion_id,
         "status": "approved",
