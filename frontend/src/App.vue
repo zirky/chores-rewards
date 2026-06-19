@@ -3,7 +3,8 @@
     <nav class="navbar">
       <span class="brand">🏠 Chores &amp; Rewards</span>
       <div class="nav-links">
-        <button :class="{ active: view === 'child' }" @click="view = 'child'">👦 Dítě</button>
+        <button :class="{ active: view === 'child' }"  @click="view = 'child'">👦 Dítě</button>
+        <button :class="{ active: view === 'stats' }"  @click="view = 'stats'">📊 Statistiky</button>
         <button :class="{ active: view === 'parent' }" @click="view = 'parent'">👨 Rodič</button>
       </div>
     </nav>
@@ -38,6 +39,12 @@
         👆 Vyber, kdo tu dnes pracuje.
       </div>
 
+      <StatsView
+        v-if="view === 'stats'"
+        :children="children"
+        :initialChildId="selectedChild?.id ?? (children[0]?.id ?? null)"
+      />
+
       <ParentView v-if="view === 'parent'" />
     </main>
   </div>
@@ -45,13 +52,14 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import ChildView from './views/ChildView.vue'
+import ChildView  from './views/ChildView.vue'
 import ParentView from './views/ParentView.vue'
+import StatsView  from './views/StatsView.vue'
 import { getChildrenPublic } from './api.js'
 
-const view           = ref('child')
-const children       = ref([])
-const selectedChild  = ref(null)
+const view            = ref('child')
+const children        = ref([])
+const selectedChild   = ref(null)
 const loadingChildren = ref(true)
 
 onMounted(async () => {
@@ -61,7 +69,7 @@ onMounted(async () => {
       selectedChild.value = children.value[0]
     }
   } catch (e) {
-    // Backend nedostupný při loadu – tiše ignoruj
+    // Backend ned ostupný při loadu
   } finally {
     loadingChildren.value = false
   }
