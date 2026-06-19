@@ -39,7 +39,6 @@ function playFanfare() {
     master.gain.setValueAtTime(0.28, ctx.currentTime)
     master.connect(ctx.destination)
 
-    // Helper: přehrá jeden tón
     function note(freq, startTime, duration, type = 'triangle') {
       const osc  = ctx.createOscillator()
       const gain = ctx.createGain()
@@ -47,10 +46,8 @@ function playFanfare() {
       gain.connect(master)
       osc.type = type
       osc.frequency.setValueAtTime(freq, startTime)
-      // Attack
       gain.gain.setValueAtTime(0.001, startTime)
       gain.gain.linearRampToValueAtTime(1.0, startTime + 0.03)
-      // Sustain + release
       gain.gain.setValueAtTime(1.0, startTime + duration - 0.05)
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration)
       osc.start(startTime)
@@ -58,20 +55,12 @@ function playFanfare() {
     }
 
     const t = ctx.currentTime
-
-    // Ta  -  Da  -  DAAAA!
-    // G4     B4     D5 (chord G major)
-    note(392,  t + 0.00, 0.15)   // G4  – krátce
-    note(493,  t + 0.13, 0.15)   // B4  – krátce
-    note(587,  t + 0.26, 0.55)   // D5  – dlouze, vyvrcholení
-
-    // Přidej alikvóty pro bohatší zvuk na finálním tónu
-    note(587 * 2, t + 0.26, 0.55, 'sine')  // D6 oktáva, tišší
-
+    note(392,  t + 0.00, 0.15)
+    note(493,  t + 0.13, 0.15)
+    note(587,  t + 0.26, 0.55)
+    note(587 * 2, t + 0.26, 0.55, 'sine')
     setTimeout(() => ctx.close(), 1200)
-  } catch {
-    // Web Audio API nepodporóváno
-  }
+  } catch {}
 }
 
 async function submit(taskId) {
@@ -91,27 +80,38 @@ async function submit(taskId) {
 </script>
 
 <style scoped>
-.chore-list { list-style: none; }
+.chore-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+@media (max-width: 540px) {
+  .chore-list { grid-template-columns: 1fr; }
+}
 .chore-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid #eee;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #fafafa;
+  border: 1px solid #eee;
+  gap: 0.5rem;
 }
-.chore-item:last-child { border-bottom: none; }
-.chore-info { display: flex; flex-direction: column; gap: 0.2rem; }
-.chore-name   { font-weight: 600; font-size: 1rem; }
-.chore-reward { color: #e94560; font-size: 0.85rem; }
+.chore-info { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.chore-name   { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chore-reward { color: #e94560; font-size: 0.82rem; }
 .btn {
-  padding: 0.45rem 1.1rem;
+  padding: 0.4rem 0.9rem;
   border: none;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 600;
   transition: opacity 0.2s, background 0.3s;
-  min-width: 96px;
+  min-width: 88px;
+  flex-shrink: 0;
 }
 .btn:hover:not(:disabled) { opacity: 0.85; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
