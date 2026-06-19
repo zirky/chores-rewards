@@ -67,3 +67,16 @@ export function getRate()                 { return apiFetch('/settlements/rate')
 export function getEarnings(childId, period = 'week') {
   return apiFetch(`/stats/earnings/${childId}?period=${period}`)
 }
+
+// ── Streak ────────────────────────────────────────────────────────────────────
+export function getStreakStatus(childId, demo = false) {
+  return apiFetch(`/streak/status/${childId}${demo ? '?demo=true' : ''}`)
+}
+export function getStreakConfig(childId)  { return apiFetch(`/streak/config/${childId}`) }
+export function saveStreakConfig(childId, cfg) {
+  return apiFetch(`/streak/config/${childId}`, { method: 'PUT', body: JSON.stringify(cfg) })
+}
+export function getStreakBonuses(childId) { return apiFetch(`/streak/bonuses/${childId}`) }
+export function approveStreakBonus(childId, bonusId) {
+  return apiFetch(`/streak/bonuses/${childId}/approve/${bonusId}`, { method: 'POST' })
+}
