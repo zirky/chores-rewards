@@ -203,9 +203,12 @@ async function loadRate() {
 async function loadEarnings() {
   earningsLoading.value = true
   try {
-    earnings.value = await getEarnings(props.childId, earningsPeriod.value)
-  } catch {}
-  finally {
+    const res = await getEarnings(props.childId, earningsPeriod.value)
+    // API vrací { child_id, child_name, period, data: [...] }
+    earnings.value = Array.isArray(res) ? res : (res.data ?? [])
+  } catch {
+    earnings.value = []
+  } finally {
     earningsLoading.value = false
     await nextTick()
     await nextTick()
@@ -216,9 +219,7 @@ async function loadEarnings() {
 async function loadStreak() {
   streakLoading.value = true
   try {
-    // Nejprve zkus reálná data
     const data = await getStreakStatus(props.childId, false)
-    // Pokud není žádný streak ani history, přepni do demo
     if (data.current_streak === 0 && data.days_data.every(d => d.count === 0)) {
       const demo = await getStreakStatus(props.childId, true)
       streak.value = demo
@@ -242,11 +243,16 @@ async function switchPeriod(p) {
 }
 
 function formatLabel(r) {
-  if (earningsPeriod.value === 'current_month') {
-    const [year, month] = r.month.split('-')
-    return MONTH_NAMES[parseInt(month) - 1] + ' ' + year
+  const label = r.label ?? ''
+  if (earningsPeriod.value === 'current_month' || earningsPeriod.value === 'all') {
+    // label je 'YYYY-MM'
+    const parts = label.split('-')
+    if (parts.length === 2) {
+      return MONTH_NAMES[parseInt(parts[1]) - 1] + ' ' + parts[0]
+    }
   }
-  const d = new Date(r.day)
+  // label je 'YYYY-MM-DD'
+  const d = new Date(label + 'T12:00:00')
   return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
 }
 
@@ -302,7 +308,6 @@ function barHeight(count) {
 
 const progressPct = computed(() => {
   if (!streak.value?.next_milestone) return 100
-  const prev = streak.value.next_milestone.days - (streak.value.next_milestone.days - streak.value.current_streak)
   return Math.min(100, Math.round((streak.value.current_streak / streak.value.next_milestone.days) * 100))
 })
 
