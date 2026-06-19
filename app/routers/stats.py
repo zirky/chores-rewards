@@ -9,17 +9,23 @@ DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "tes
 
 async def _delete_seed_data(db):
     """Smaže seed data ve správném pořadí (respektuje FK)."""
-    # 1. nejdřív závislé záznamy
-    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
-    # 2. payouts navázané na seed děti (pokud existuje sloupec)
+    # Smaž completions navázané na seed úkoly NEBO seed děti NEBO označené review_note
+    await db.execute(
+        """
+        DELETE FROM task_completions
+        WHERE review_note = 'seed'
+           OR task_id IN (SELECT id FROM tasks WHERE title LIKE '[SEED]%')
+           OR child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%')
+        """
+    )
+    # Payouts navázané na seed děti
     try:
         await db.execute(
-            "DELETE FROM payouts WHERE child_id IN "
-            "(SELECT id FROM children WHERE name LIKE '[SEED]%')"
+            "DELETE FROM payouts WHERE child_id IN (SELECT id FROM children WHERE name LIKE '[SEED]%')"
         )
     except Exception:
-        pass  # tabulka payouts nemusí existovat nebo mít jiný sloupec
-    # 3. úkoly a děti až na konec
+        pass
+    # Nyní již nic neblokuje smazaní tasks a children
     await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
     await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
     await db.commit()
