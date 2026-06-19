@@ -16,7 +16,7 @@ class Milestone(BaseModel):
     base_sats: int
 
 class Multiplier(BaseModel):
-    min_tasks: int
+    min_avg: float
     factor: float
 
 class StreakConfig(BaseModel):
@@ -48,12 +48,11 @@ async def ensure_default_config(child_id: int, db):
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        # min_avg column re-used as min_tasks (integer threshold stored as float)
         defaults_mult = [(1, 1.0), (2, 1.3), (3, 1.6), (4, 2.0)]
-        for min_tasks, factor in defaults_mult:
+        for min_avg, factor in defaults_mult:
             await db.execute(
                 "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
-                (child_id, float(min_tasks), factor)
+                (child_id, float(min_avg), factor)
             )
     await db.commit()
 
@@ -379,7 +378,7 @@ async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
     for m in cfg.multipliers:
         await db.execute(
             "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
-            (child_id, float(m.min_tasks), m.factor)
+            (child_id, float(m.min_avg), m.factor)
         )
     await db.commit()
     return {"ok": True}
