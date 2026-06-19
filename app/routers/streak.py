@@ -58,12 +58,10 @@ async def ensure_default_config(child_id: int, db):
 
 
 def _month_key(d: date) -> str:
-    """Vrátí klíč měsíce ve formátu YYYY-MM."""
     return d.strftime("%Y-%m")
 
 
 def _last_day_of_month(d: date) -> date:
-    """Vrátí poslední den měsíce."""
     last = calendar.monthrange(d.year, d.month)[1]
     return date(d.year, d.month, last)
 
@@ -95,7 +93,8 @@ async def get_approved_days_in_month(child_id: int, year: int, month: int, db) -
 def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_day: date = None) -> list:
     """
     Rozloží dny v měsíci na seznam "streak runů".
-    Každý run = {start, end, days, total_tasks, avg_per_day, closed}
+    Každý run = {start, end, days, total_tasks, max_per_day, avg_per_day, closed}
+    Multiplikátor se počítá z max_per_day (nejlepší den runu).
     closed=True pokud byl run přerušen nebo měsíc skončil.
     up_to_day: pokud zadán, počítá streak jen do tohoto dne (pro aktuální měsíc).
     """
@@ -112,13 +111,18 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
         has_task = day_str in approved_days
 
         if has_task:
+            cnt = approved_days[day_str]
             if current_run is None:
-                current_run = {"start": d, "end": d, "days": 1,
-                               "total_tasks": approved_days[day_str]}
+                current_run = {
+                    "start": d, "end": d, "days": 1,
+                    "total_tasks": cnt, "max_per_day": cnt
+                }
             else:
                 current_run["end"] = d
                 current_run["days"] += 1
-                current_run["total_tasks"] += approved_days[day_str]
+                current_run["total_tasks"] += cnt
+                if cnt > current_run["max_per_day"]:
+                    current_run["max_per_day"] = cnt
         else:
             if current_run is not None:
                 current_run["closed"] = True
@@ -130,7 +134,6 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
 
         d += timedelta(days=1)
 
-    # Poslední běžící run (konec měsíce nebo up_to_day)
     if current_run is not None:
         is_month_end = (last_day == _last_day_of_month(date(year, month, 1)))
         current_run["closed"] = is_month_end
@@ -143,7 +146,6 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
 
 
 async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
-    """Vrátí všechny splněné milníky pro daný počet dní streaku."""
     async with db.execute(
         "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days <= ? ORDER BY days",
         (child_id, streak_days)
@@ -152,8 +154,8 @@ async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
     return [dict(r) for r in rows]
 
 
-async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
-    """Vrátí nejvyšší aplikovatelný multiplier faktor."""
+async def get_multiplier_factor(child_id: int, best_day: float, db) -> float:
+    """Vrátí nejvyšší aplikovatelný multiplier faktor podle nejlepšího dne runu."""
     async with db.execute(
         "SELECT min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg DESC",
         (child_id,)
@@ -161,7 +163,7 @@ async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
         rows = await cur.fetchall()
     factor = 1.0
     for row in rows:
-        if avg_per_day >= row["min_avg"]:
+        if best_day >= row["min_avg"]:
             factor = row["factor"]
             break
     return factor
@@ -169,34 +171,31 @@ async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
 
 async def close_month_bonuses(child_id: int, year: int, month: int, db):
     """
-    Uzavře měsíc pro dané dítě:
-    - Projde všechny streak runy v měsíci
-    - Pro každý uzavřený run zapíše bonusy za splněné milníky
-    - Přeskočí milníky které už byly zapsány (idempotentní)
+    Uzavře měsíc: zapíše bonusy za všechny uzavřené runy.
+    Multiplikátor = z nejlepšího dne runu (max_per_day).
     """
     month_key = f"{year:04d}-{month:02d}"
 
-    # Zkontroluj zda měsíc už byl uzavřen
     async with db.execute(
         "SELECT COUNT(*) FROM streak_bonuses WHERE child_id = ? AND month_key = ?",
         (child_id, month_key)
     ) as cur:
         count = (await cur.fetchone())[0]
     if count > 0:
-        return  # již uzavřeno
+        return
 
     approved_days = await get_approved_days_in_month(child_id, year, month, db)
     if not approved_days:
-        return  # žádná aktivita v měsíci
+        return
 
     runs = compute_streaks_in_month(approved_days, year, month)
     bonuses_written = 0
 
     for run in runs:
         if not run["closed"]:
-            continue  # přeskočíme otevřený run (nemělo by nastat při uzavření)
+            continue
         milestones = await get_milestones_achieved(child_id, run["days"], db)
-        factor = await get_multiplier_factor(child_id, run["avg_per_day"], db)
+        factor = await get_multiplier_factor(child_id, run["max_per_day"], db)
         for m in milestones:
             sats = round(m["base_sats"] * factor)
             await db.execute(
@@ -205,7 +204,7 @@ async def close_month_bonuses(child_id: int, year: int, month: int, db):
                     (child_id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end)
                 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
                 """,
-                (child_id, m["days"], run["avg_per_day"], sats,
+                (child_id, m["days"], run["max_per_day"], sats,
                  month_key, run["start"].isoformat(), run["end"].isoformat())
             )
             bonuses_written += 1
@@ -215,17 +214,11 @@ async def close_month_bonuses(child_id: int, year: int, month: int, db):
 
 
 async def maybe_close_previous_month(child_id: int, approval_date: date, db):
-    """
-    Lazy close: pokud schválení patří do předchozího měsíce nebo jsme v novém měsíci,
-    zkontroluj zda předchozí měsíc byl uzavřen. Pokud ne, uzavři ho.
-    """
     today = date.today()
-    # Pokud jsme v novém měsíci, uzavři předchozí
     prev_month_date = date(today.year, today.month, 1) - timedelta(days=1)
     prev_year = prev_month_date.year
     prev_month = prev_month_date.month
 
-    # Zkontroluj zda předchozí měsíc má nějakou aktivitu a nebyl uzavřen
     month_key = f"{prev_year:04d}-{prev_month:02d}"
     async with db.execute(
         "SELECT COUNT(*) FROM streak_bonuses WHERE child_id = ? AND month_key = ?",
@@ -234,7 +227,6 @@ async def maybe_close_previous_month(child_id: int, approval_date: date, db):
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        # Zkontroluj zda vůbec existuje aktivita v předchozím měsíci
         async with db.execute(
             """
             SELECT COUNT(*) FROM task_completions
@@ -249,9 +241,6 @@ async def maybe_close_previous_month(child_id: int, approval_date: date, db):
 
 
 async def compute_streak(child_id: int, db):
-    """
-    Vrátí aktuální stav streaku pro dítě v aktuálním měsíci.
-    """
     today = date.today()
     approved_days = await get_approved_days_in_month(
         child_id, today.year, today.month, db
@@ -259,22 +248,22 @@ async def compute_streak(child_id: int, db):
 
     runs = compute_streaks_in_month(approved_days, today.year, today.month, up_to_day=today)
 
-    # Aktuální (poslední) run
     current_run = runs[-1] if runs else None
     current_streak = 0
+    best_day = 0
     avg_per_day = 0.0
 
     if current_run and not current_run["closed"]:
         current_streak = current_run["days"]
+        best_day = current_run["max_per_day"]
         avg_per_day = current_run["avg_per_day"]
     elif current_run and current_run["closed"]:
-        # Poslední run byl přerušen — streak je 0 (nový začíná zítra)
         current_streak = 0
+        best_day = 0
         avg_per_day = 0.0
 
     total_today = approved_days.get(today.isoformat(), 0)
 
-    # Posledních 7 dní pro mini-graf
     days_data = []
     for i in range(6, -1, -1):
         day = today - timedelta(days=i)
@@ -287,6 +276,7 @@ async def compute_streak(child_id: int, db):
     return {
         "current_streak": current_streak,
         "avg_per_day": avg_per_day,
+        "best_day": best_day,
         "total_today": total_today,
         "days_data": days_data,
         "month_runs": len(runs),
@@ -319,8 +309,8 @@ async def get_next_milestone(child_id: int, streak: int, db):
     return None
 
 
-async def calculate_bonus(child_id: int, avg_per_day: float, base_sats: int, db):
-    factor = await get_multiplier_factor(child_id, avg_per_day, db)
+async def calculate_bonus(child_id: int, best_day: float, base_sats: int, db):
+    factor = await get_multiplier_factor(child_id, best_day, db)
     return round(base_sats * factor)
 
 
@@ -337,6 +327,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
         streak_info = {
             "current_streak": 14,
             "avg_per_day": 2.1,
+            "best_day": 4,
             "total_today": 2,
             "days_data": [
                 {"date": (date.today() - timedelta(days=i)).isoformat(), "count": 2 if i < 14 else 0}
@@ -354,7 +345,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     bonus_preview = None
     if next_milestone:
         bonus_preview = await calculate_bonus(
-            child_id, streak_info["avg_per_day"],
+            child_id, streak_info["best_day"],
             next_milestone["base_sats"], db
         )
 
