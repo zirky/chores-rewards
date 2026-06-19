@@ -7,6 +7,24 @@ router = APIRouter()
 DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "test")
 
 
+async def _delete_seed_data(db):
+    """Smaže seed data ve správném pořadí (respektuje FK)."""
+    # 1. nejdřív závislé záznamy
+    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
+    # 2. payouts navázané na seed děti (pokud existuje sloupec)
+    try:
+        await db.execute(
+            "DELETE FROM payouts WHERE child_id IN "
+            "(SELECT id FROM children WHERE name LIKE '[SEED]%')"
+        )
+    except Exception:
+        pass  # tabulka payouts nemusí existovat nebo mít jiný sloupec
+    # 3. úkoly a děti až na konec
+    await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
+    await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
+    await db.commit()
+
+
 # ---------------------------------------------------------------------------
 # Seed endpoint – jen v dev módu
 # ---------------------------------------------------------------------------
@@ -16,12 +34,7 @@ async def seed_data(db=Depends(get_db)):
     if not DEV_MODE:
         raise HTTPException(403, "Seed je dostupný pouze v DEV módu (ENV=development)")
 
-    # Vyčistit staré seed záznamy
-    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
-    await db.execute("DELETE FROM payouts WHERE ln_address = 'seed'")
-    await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
-    await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
-    await db.commit()
+    await _delete_seed_data(db)
 
     # Děti
     cur = await db.execute(
@@ -63,7 +76,7 @@ async def seed_data(db=Depends(get_db)):
     tasks = [task1, task2, task3]
     rewards = {task1: 10.0, task2: 15.0, task3: 20.0}
 
-    # ── Posledních 6 měsíců (starší data, 1-2 úkoly/den) ──────────────────
+    # ── Posledních 6 měsíců (starší data) ────────────────────────────────
     for child_id in [child1, child2]:
         for days_ago in range(180, 8, -1):
             day = base - timedelta(days=days_ago)
@@ -77,7 +90,6 @@ async def seed_data(db=Depends(get_db)):
             for seq in range(count):
                 task_id = random.choice(tasks)
                 reward = rewards[task_id]
-                # Starší data: pouze approved/settled (zobrazí se ve statsech)
                 status = random.choice(["approved", "settled", "approved", "settled"])
                 hour = 8 + seq * 2 + random.randint(0, 1)
                 minute = random.randint(0, 59)
@@ -92,10 +104,8 @@ async def seed_data(db=Depends(get_db)):
                     "seed"
                 ))
 
-    # ── Posledních 7 dní – záměrně husté, vždy 2-4 úkoly/den ─────────────
-    # Každý den je v posledním týdnu pokryt (days_ago 0..7)
-    # Dny 0, 3, 5 mají 4 úkoly → testují multiplikátor
-    multi_days = {0, 3, 5}  # tyto dny mají 4 úkoly
+    # ── Posledních 7 dní – husté, 2-4 úkoly/den, vždy approved ──────────
+    multi_days = {0, 3, 5}  # tyto dny mají 4 úkoly (test multiplikátoru)
 
     for child_id in [child1, child2]:
         for days_ago in range(7, -1, -1):
@@ -103,9 +113,9 @@ async def seed_data(db=Depends(get_db)):
             count = 4 if days_ago in multi_days else random.randint(2, 3)
 
             for seq in range(count):
-                task_id = tasks[seq % len(tasks)]  # deterministický výběr
+                task_id = tasks[seq % len(tasks)]
                 reward = rewards[task_id]
-                status = "approved"  # vždy approved → zobrazí se ve statsech
+                status = "approved"
                 hour = 7 + seq * 2
                 minute = random.randint(5, 55)
                 ts = day.replace(hour=min(hour, 22), minute=minute, second=0)
@@ -143,10 +153,7 @@ async def seed_data(db=Depends(get_db)):
 async def delete_seed(db=Depends(get_db)):
     if not DEV_MODE:
         raise HTTPException(403, "Seed je dostupný pouze v DEV módu")
-    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
-    await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
-    await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
-    await db.commit()
+    await _delete_seed_data(db)
     return {"ok": True, "message": "Seed data odstraněna"}
 
 
