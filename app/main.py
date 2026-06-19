@@ -5,7 +5,6 @@ from contextlib import asynccontextmanager
 
 from app.database import init_db
 from app.routers import auth, tasks, children, completions, settlements, stats, streak
-from app.routers import simulate
 
 DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "test")
 
@@ -13,15 +12,6 @@ DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "tes
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    if DEV_MODE:
-        import aiosqlite
-        from app.database import DB_PATH
-        async with aiosqlite.connect(DB_PATH) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute("SELECT COUNT(*) as cnt FROM children") as cur:
-                row = await cur.fetchone()
-                if row["cnt"] == 0:
-                    pass  # ruční POST /api/stats/seed stačí
     yield
 
 
@@ -46,4 +36,7 @@ app.include_router(completions.router, prefix="/api/completions", tags=["complet
 app.include_router(settlements.router, prefix="/api/settlements", tags=["settlements"])
 app.include_router(stats.router,       prefix="/api/stats",       tags=["stats"])
 app.include_router(streak.router,      prefix="/api/streak",      tags=["streak"])
-app.include_router(simulate.router,    prefix="/api/simulate",    tags=["simulate"])
+
+if DEV_MODE:
+    from app.routers import simulate
+    app.include_router(simulate.router, prefix="/api/simulate", tags=["simulate"])
