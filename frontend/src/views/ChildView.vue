@@ -132,24 +132,6 @@
     </div>
 
     <div class="card">
-      <div class="chart-header">
-        <h2>📈 Výdělky</h2>
-        <div class="period-toggle">
-          <button :class="['btn-period', earningsPeriod === 'week' ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
-          <button :class="['btn-period', earningsPeriod === 'month' ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
-          <button :class="['btn-period', earningsPeriod === 'current_month' ? 'active' : '']" @click="switchPeriod('current_month')">Měsíce</button>
-          <button :class="['btn-period', earningsPeriod === 'all' ? 'active' : '']" @click="switchPeriod('all')">Vše</button>
-        </div>
-      </div>
-      <div v-if="earningsLoading" class="muted">Načítám graf…</div>
-      <div v-else-if="earnings.length === 0" class="empty-state">
-        <span class="empty-icon">📊</span>
-        <p>Zatím žádné schválené výdělky.</p>
-      </div>
-      <div v-else class="chart-wrap"><canvas ref="chartCanvas"></canvas></div>
-    </div>
-
-    <div class="card">
       <h2>📊 Můj postup</h2>
       <div v-if="historyLoading" class="muted">Načítám…</div>
       <div v-else-if="history.length === 0" class="empty-state">
@@ -174,12 +156,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
-import { getTasks, getHistory, getRate, getEarnings, getStreakStatus } from '../api.js'
+import { getTasks, getHistory, getRate, getStreakStatus } from '../api.js'
 
-const MONTH_NAMES = ['Led','Úno','Bře','Dub','Kvě','Čvn','Čvc','Srp','Zář','Říj','Lis','Pro']
-const DAY_SHORT   = ['Ne','Po','Út','St','Čt','Pá','So']
+const DAY_SHORT = ['Ne','Po','Út','St','Čt','Pá','So']
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -188,19 +169,14 @@ const props = defineProps({
 
 const isDev = import.meta.env.VITE_ENV === 'development'
 
-const tasks           = ref([])
-const history         = ref([])
-const earnings        = ref([])
-const streak          = ref(null)
-const streakLoading   = ref(true)
-const streakDemo      = ref(false)
-const loading         = ref(true)
-const historyLoading  = ref(false)
-const earningsLoading = ref(false)
-const earningsPeriod  = ref('all')
-const rate            = ref(null)
-const chartCanvas     = ref(null)
-let chartInstance     = null
+const tasks          = ref([])
+const history        = ref([])
+const streak         = ref(null)
+const streakLoading  = ref(true)
+const streakDemo     = ref(false)
+const loading        = ref(true)
+const historyLoading = ref(false)
+const rate           = ref(null)
 
 const simLoading = ref(false)
 const simResult  = ref(null)
@@ -209,7 +185,7 @@ const simError   = ref(null)
 const todayStr = new Date().toISOString().slice(0, 10)
 
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadEarnings(), loadStreak()])
+  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
   loading.value = false
 })
 
@@ -223,19 +199,6 @@ async function loadHistory() {
 }
 async function loadRate() {
   try { rate.value = await getRate() } catch {}
-}
-async function loadEarnings() {
-  earningsLoading.value = true
-  try {
-    const res = await getEarnings(props.childId, earningsPeriod.value)
-    earnings.value = Array.isArray(res) ? res : (res.data ?? [])
-  } catch {
-    earnings.value = []
-  } finally {
-    earningsLoading.value = false
-    await nextTick(); await nextTick()
-    renderChart()
-  }
 }
 async function loadStreak() {
   streakLoading.value = true
@@ -270,29 +233,6 @@ async function runSimulation() {
 }
 
 async function onSubmitted() { await loadHistory(); await loadStreak() }
-async function switchPeriod(p) { earningsPeriod.value = p; await loadEarnings() }
-
-function formatLabel(r) {
-  const label = r.label ?? ''
-  if (earningsPeriod.value === 'current_month' || earningsPeriod.value === 'all') {
-    const parts = label.split('-')
-    if (parts.length === 2) return MONTH_NAMES[parseInt(parts[1]) - 1] + ' ' + parts[0]
-  }
-  const d = new Date(label + 'T12:00:00')
-  return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
-}
-
-function renderChart() {
-  if (!chartCanvas.value || earnings.value.length === 0) return
-  if (chartInstance) { chartInstance.destroy(); chartInstance = null }
-  const labels = earnings.value.map(r => formatLabel(r))
-  const data   = earnings.value.map(r => Number(r.total_czk) || 0)
-  chartInstance = new window.Chart(chartCanvas.value, {
-    type: 'bar',
-    data: { labels, datasets: [{ label: 'Výdělky (Kč)', data, backgroundColor: 'rgba(233,69,96,0.7)', borderColor: '#e94560', borderWidth: 1, borderRadius: 6 }] },
-    options: { responsive: true, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.y} Kč` } } }, scales: { y: { beginAtZero: true, ticks: { callback: v => v + ' Kč' } } } }
-  })
-}
 
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' }
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
@@ -382,11 +322,4 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .badge-approved  { background: #d4edda; color: #155724; }
 .badge-rejected  { background: #f8d7da; color: #721c24; }
 .badge-settled   { background: #cce5ff; color: #004085; }
-.chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
-.chart-header h2 { margin: 0; }
-.period-toggle { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.btn-period { padding: 0.25rem 0.75rem; border-radius: 9999px; border: 2px solid #e94560; background: transparent; color: #e94560; font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
-.btn-period.active { background: #e94560; color: #fff; }
-.chart-wrap { position: relative; max-height: 260px; }
-.chart-wrap canvas { max-height: 260px; }
 </style>
