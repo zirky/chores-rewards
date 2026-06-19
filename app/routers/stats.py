@@ -54,9 +54,6 @@ async def seed_data(db=Depends(get_db)):
     task3 = cur.lastrowid
     await db.commit()
 
-    # Dokončení úkolů – posledních 6 měsíců
-    # Každý den: 1-4 záznamy, ~70% dní aktivních
-    # Každý 5. den záměrně 3-4 úkoly za den (test multiplikátoru)
     import random
     from datetime import datetime, timedelta
 
@@ -66,23 +63,22 @@ async def seed_data(db=Depends(get_db)):
     tasks = [task1, task2, task3]
     rewards = {task1: 10.0, task2: 15.0, task3: 20.0}
 
+    # ── Posledních 6 měsíců (starší data, 1-2 úkoly/den) ──────────────────
     for child_id in [child1, child2]:
-        for days_ago in range(180, 0, -1):
+        for days_ago in range(180, 8, -1):
             day = base - timedelta(days=days_ago)
-
-            # Každý 5. den – 3 nebo 4 úkoly (test multiplikátoru)
             if days_ago % 5 == 0:
                 count = random.randint(3, 4)
             elif random.random() < 0.65:
                 count = random.randint(1, 2)
             else:
-                continue  # tento den bez úkolů
+                continue
 
             for seq in range(count):
                 task_id = random.choice(tasks)
                 reward = rewards[task_id]
-                status = random.choice(["approved", "settled", "approved", "settled", "submitted"])
-                # Rozlož časy v rámci dne
+                # Starší data: pouze approved/settled (zobrazí se ve statsech)
+                status = random.choice(["approved", "settled", "approved", "settled"])
                 hour = 8 + seq * 2 + random.randint(0, 1)
                 minute = random.randint(0, 59)
                 ts = day.replace(hour=min(hour, 22), minute=minute, second=0)
@@ -90,7 +86,34 @@ async def seed_data(db=Depends(get_db)):
                     child_id, task_id, status,
                     day.strftime("%Y-%W"),
                     reward,
-                    int(reward * 1000),  # mock sats
+                    int(reward * 1000),
+                    1500000.0,
+                    ts.strftime("%Y-%m-%d %H:%M:%S"),
+                    "seed"
+                ))
+
+    # ── Posledních 7 dní – záměrně husté, vždy 2-4 úkoly/den ─────────────
+    # Každý den je v posledním týdnu pokryt (days_ago 0..7)
+    # Dny 0, 3, 5 mají 4 úkoly → testují multiplikátor
+    multi_days = {0, 3, 5}  # tyto dny mají 4 úkoly
+
+    for child_id in [child1, child2]:
+        for days_ago in range(7, -1, -1):
+            day = base - timedelta(days=days_ago)
+            count = 4 if days_ago in multi_days else random.randint(2, 3)
+
+            for seq in range(count):
+                task_id = tasks[seq % len(tasks)]  # deterministický výběr
+                reward = rewards[task_id]
+                status = "approved"  # vždy approved → zobrazí se ve statsech
+                hour = 7 + seq * 2
+                minute = random.randint(5, 55)
+                ts = day.replace(hour=min(hour, 22), minute=minute, second=0)
+                entries.append((
+                    child_id, task_id, status,
+                    day.strftime("%Y-%W"),
+                    reward,
+                    int(reward * 1000),
                     1500000.0,
                     ts.strftime("%Y-%m-%d %H:%M:%S"),
                     "seed"
@@ -112,7 +135,7 @@ async def seed_data(db=Depends(get_db)):
         "inserted": len(entries),
         "children": [child1, child2],
         "tasks": [task1, task2, task3],
-        "note": "Seed obsahuje dny s 3-4 úkoly (každý 5. den) pro testování multiplikátoru."
+        "note": "Posledních 7 dní: 2-4 úkoly/den (dny 0,3,5 = 4 úkoly pro test multiplikátoru). Starší data: approved/settled pouze."
     }
 
 
@@ -143,7 +166,6 @@ async def earnings(child_id: int, period: str = "current_month", db=Depends(get_
     if period not in ("week", "month", "current_month", "all"):
         raise HTTPException(400, "period musí být 'week', 'month', 'current_month' nebo 'all'")
 
-    # Ověř, že dítě existuje
     async with db.execute("SELECT id, name FROM children WHERE id = ?", (child_id,)) as cur:
         child = await cur.fetchone()
     if not child:
@@ -222,7 +244,6 @@ async def summary(child_id: int, db=Depends(get_db)):
     ) as cur:
         row = await cur.fetchone()
 
-    # Aktuální měsíc
     async with db.execute(
         """
         SELECT ROUND(SUM(reward_czk), 2) AS czk, SUM(reward_sats) AS sats, COUNT(*) AS count
