@@ -16,7 +16,7 @@ class Milestone(BaseModel):
     base_sats: int
 
 class Multiplier(BaseModel):
-    min_avg: float
+    min_tasks: int
     factor: float
 
 class StreakConfig(BaseModel):
@@ -48,11 +48,12 @@ async def ensure_default_config(child_id: int, db):
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        defaults_mult = [(1.0, 1.0), (1.5, 1.3), (2.0, 1.6), (2.5, 2.0)]
-        for min_avg, factor in defaults_mult:
+        # min_avg column re-used as min_tasks (integer threshold stored as float)
+        defaults_mult = [(1, 1.0), (2, 1.3), (3, 1.6), (4, 2.0)]
+        for min_tasks, factor in defaults_mult:
             await db.execute(
                 "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
-                (child_id, min_avg, factor)
+                (child_id, float(min_tasks), factor)
             )
     await db.commit()
 
@@ -93,14 +94,13 @@ async def get_approved_days_in_month(child_id: int, year: int, month: int, db) -
 def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_day: date = None) -> list:
     """
     Rozloží dny v měsíci na seznam "streak runů".
-    Každý run = {start, end, days, total_tasks, avg_per_day, closed}
+    Každý run = {start, end, days, last_day_count, closed}
 
-    Multiplikátor se počítá z avg_per_day (průměr splnění za celý run),
-    nikoli z nejlepšího jednoho dne — jeden výjimečný den tak nezdraží
-    celou sérii neúměrně.
+    last_day_count = počet splnění v posledním dni runu (den dosažení
+    milínku). Právě toto číslo určuje multiplikátor bonusů.
 
     closed=True pokud byl run přerušen nebo měsíc skončil.
-    up_to_day: pokud zadán, počítá streak jen do tohoto dne (pro aktuální měsíc).
+    up_to_day: pokud zadán, počítá streak jen do tohoto dne.
     """
     last_day = _last_day_of_month(date(year, month, 1))
     if up_to_day and up_to_day < last_day:
@@ -119,18 +119,15 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
             if current_run is None:
                 current_run = {
                     "start": d, "end": d, "days": 1,
-                    "total_tasks": cnt,
+                    "last_day_count": cnt,
                 }
             else:
                 current_run["end"] = d
                 current_run["days"] += 1
-                current_run["total_tasks"] += cnt
+                current_run["last_day_count"] = cnt  # always the latest day
         else:
             if current_run is not None:
                 current_run["closed"] = True
-                current_run["avg_per_day"] = round(
-                    current_run["total_tasks"] / current_run["days"], 2
-                )
                 runs.append(current_run)
                 current_run = None
 
@@ -139,9 +136,6 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
     if current_run is not None:
         is_month_end = (last_day == _last_day_of_month(date(year, month, 1)))
         current_run["closed"] = is_month_end
-        current_run["avg_per_day"] = round(
-            current_run["total_tasks"] / current_run["days"], 2
-        )
         runs.append(current_run)
 
     return runs
@@ -156,8 +150,11 @@ async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
     return [dict(r) for r in rows]
 
 
-async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
-    """Vrátí nejvyšší aplikovatelný multiplier faktor podle průměru splnění za run."""
+async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float:
+    """
+    Vrátí multiplikátor podle počtu úkolů splněných v posledním dni runu.
+    Prahy jsou uloženy ve sloupci min_avg (jako float, interpretován jako int).
+    """
     async with db.execute(
         "SELECT min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg DESC",
         (child_id,)
@@ -165,7 +162,7 @@ async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
         rows = await cur.fetchall()
     factor = 1.0
     for row in rows:
-        if avg_per_day >= row["min_avg"]:
+        if last_day_count >= int(row["min_avg"]):
             factor = row["factor"]
             break
     return factor
@@ -174,7 +171,7 @@ async def get_multiplier_factor(child_id: int, avg_per_day: float, db) -> float:
 async def close_month_bonuses(child_id: int, year: int, month: int, db):
     """
     Uzavře měsíc: zapíše bonusy za všechny uzavřené runy.
-    Multiplikátor = z avg_per_day (průměr splnění/den za celý run).
+    Multiplikátor = z počtu úkolů v posledním dni runu (last_day_count).
     """
     month_key = f"{year:04d}-{month:02d}"
 
@@ -197,7 +194,7 @@ async def close_month_bonuses(child_id: int, year: int, month: int, db):
         if not run["closed"]:
             continue
         milestones = await get_milestones_achieved(child_id, run["days"], db)
-        factor = await get_multiplier_factor(child_id, run["avg_per_day"], db)
+        factor = await get_multiplier_factor(child_id, run["last_day_count"], db)
         for m in milestones:
             sats = round(m["base_sats"] * factor)
             await db.execute(
@@ -206,7 +203,7 @@ async def close_month_bonuses(child_id: int, year: int, month: int, db):
                     (child_id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end)
                 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
                 """,
-                (child_id, m["days"], run["avg_per_day"], sats,
+                (child_id, m["days"], float(run["last_day_count"]), sats,
                  month_key, run["start"].isoformat(), run["end"].isoformat())
             )
             bonuses_written += 1
@@ -252,14 +249,14 @@ async def compute_streak(child_id: int, db):
 
     current_run = runs[-1] if runs else None
     current_streak = 0
-    avg_per_day = 0.0
+    last_day_count = 0
 
     if current_run and not current_run["closed"]:
         current_streak = current_run["days"]
-        avg_per_day = current_run["avg_per_day"]
+        last_day_count = current_run["last_day_count"]
     elif current_run and current_run["closed"]:
         current_streak = 0
-        avg_per_day = 0.0
+        last_day_count = 0
 
     total_today = approved_days.get(today.isoformat(), 0)
 
@@ -274,7 +271,7 @@ async def compute_streak(child_id: int, db):
 
     return {
         "current_streak": current_streak,
-        "avg_per_day": avg_per_day,
+        "last_day_count": last_day_count,
         "total_today": total_today,
         "days_data": days_data,
         "month_runs": len(runs),
@@ -307,8 +304,8 @@ async def get_next_milestone(child_id: int, streak: int, db):
     return None
 
 
-async def calculate_bonus(child_id: int, avg_per_day: float, base_sats: int, db):
-    factor = await get_multiplier_factor(child_id, avg_per_day, db)
+async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db):
+    factor = await get_multiplier_factor(child_id, last_day_count, db)
     return round(base_sats * factor)
 
 
@@ -324,7 +321,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     if demo:
         streak_info = {
             "current_streak": 14,
-            "avg_per_day": 2.1,
+            "last_day_count": 2,
             "total_today": 2,
             "days_data": [
                 {"date": (date.today() - timedelta(days=i)).isoformat(), "count": 2 if i < 14 else 0}
@@ -342,7 +339,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     bonus_preview = None
     if next_milestone:
         bonus_preview = await calculate_bonus(
-            child_id, streak_info["avg_per_day"],
+            child_id, streak_info["last_day_count"],
             next_milestone["base_sats"], db
         )
 
@@ -382,7 +379,7 @@ async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
     for m in cfg.multipliers:
         await db.execute(
             "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
-            (child_id, m.min_avg, m.factor)
+            (child_id, float(m.min_tasks), m.factor)
         )
     await db.commit()
     return {"ok": True}
