@@ -1,65 +1,254 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException
 from app.database import get_db
 
 router = APIRouter()
 
+DEV_MODE = os.getenv("ENV", "production").lower() in ("development", "dev", "test")
+
+
+# ---------------------------------------------------------------------------
+# Seed endpoint – jen v dev módu
+# ---------------------------------------------------------------------------
+
+@router.post("/seed", summary="Vloží testovací data (pouze DEV)")
+async def seed_data(db=Depends(get_db)):
+    if not DEV_MODE:
+        raise HTTPException(403, "Seed je dostupný pouze v DEV módu (ENV=development)")
+
+    # Vyčistit staré seed záznamy
+    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
+    await db.execute("DELETE FROM payouts WHERE ln_address = 'seed'")
+    await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
+    await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
+    await db.commit()
+
+    # Děti
+    cur = await db.execute(
+        "INSERT INTO children (name, active, payout_method) VALUES (?, 1, 'voucher')",
+        ("[SEED] Honza",)
+    )
+    child1 = cur.lastrowid
+    cur = await db.execute(
+        "INSERT INTO children (name, active, payout_method) VALUES (?, 1, 'voucher')",
+        ("[SEED] Karolína",)
+    )
+    child2 = cur.lastrowid
+    await db.commit()
+
+    # Úkoly
+    cur = await db.execute(
+        "INSERT INTO tasks (title, reward_czk, active, sort_order) VALUES (?, ?, 1, 1)",
+        ("[SEED] Umýt nádobí", 10.0)
+    )
+    task1 = cur.lastrowid
+    cur = await db.execute(
+        "INSERT INTO tasks (title, reward_czk, active, sort_order) VALUES (?, ?, 1, 2)",
+        ("[SEED] Uklidit pokoj", 15.0)
+    )
+    task2 = cur.lastrowid
+    cur = await db.execute(
+        "INSERT INTO tasks (title, reward_czk, active, sort_order) VALUES (?, ?, 1, 3)",
+        ("[SEED] Venčit psa", 20.0)
+    )
+    task3 = cur.lastrowid
+    await db.commit()
+
+    # Dokončení úkolů – posledních 6 měsíců, různé dny
+    import random
+    from datetime import datetime, timedelta
+
+    random.seed(42)
+    entries = []
+    base = datetime.now()
+
+    for child_id in [child1, child2]:
+        for days_ago in range(180, 0, -1):
+            # ~60% dní má záznamy
+            if random.random() < 0.6:
+                day = base - timedelta(days=days_ago)
+                day_str = day.strftime("%Y-%m-%d %H:%M:%S")
+                task_id = random.choice([task1, task2, task3])
+                reward = random.choice([10.0, 15.0, 20.0])
+                status = random.choice(["approved", "settled", "approved", "settled", "submitted"])
+                entries.append((
+                    child_id, task_id, status,
+                    day.strftime("%Y-%W"),
+                    reward,
+                    int(reward * 1000),  # mock sats
+                    1500000.0,
+                    day_str,
+                    "seed"
+                ))
+
+    await db.executemany(
+        """
+        INSERT INTO task_completions
+            (child_id, task_id, status, week_key, reward_czk, reward_sats,
+             rate_czk_per_btc, submitted_at, review_note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        entries
+    )
+    await db.commit()
+
+    return {
+        "ok": True,
+        "inserted": len(entries),
+        "children": [child1, child2],
+        "tasks": [task1, task2, task3],
+        "note": "Odstraň seed data pomocí DELETE /api/stats/seed"
+    }
+
+
+@router.delete("/seed", summary="Odstraní testovací data (pouze DEV)")
+async def delete_seed(db=Depends(get_db)):
+    if not DEV_MODE:
+        raise HTTPException(403, "Seed je dostupný pouze v DEV módu")
+    await db.execute("DELETE FROM task_completions WHERE review_note = 'seed'")
+    await db.execute("DELETE FROM tasks WHERE title LIKE '[SEED]%'")
+    await db.execute("DELETE FROM children WHERE name LIKE '[SEED]%'")
+    await db.commit()
+    return {"ok": True, "message": "Seed data odstraněna"}
+
+
+# ---------------------------------------------------------------------------
+# Earnings endpoint
+# ---------------------------------------------------------------------------
 
 @router.get("/earnings/{child_id}", summary="Graf výdělků dítěte")
-async def earnings(child_id: int, period: str = "all", db=Depends(get_db)):
+async def earnings(child_id: int, period: str = "current_month", db=Depends(get_db)):
     """
     period:
       'week'          - posledních 7 dní (po dnech)
       'month'         - posledních 30 dní (po dnech)
-      'current_month' - posledních 12 měsíců (po měsících)
-      'all'           - všechna data (po dnech)
+      'current_month' - posledních 12 měsíců (po měsících)  ← výchozí
+      'all'           - všechna data (po měsících)
     """
     if period not in ("week", "month", "current_month", "all"):
         raise HTTPException(400, "period musí být 'week', 'month', 'current_month' nebo 'all'")
 
-    if period == "current_month":
-        # Posledních 12 měsíců seskupeno po měsících
+    # Ověř, že dítě existuje
+    async with db.execute("SELECT id, name FROM children WHERE id = ?", (child_id,)) as cur:
+        child = await cur.fetchone()
+    if not child:
+        raise HTTPException(404, f"Dítě s id={child_id} neexistuje")
+
+    if period in ("current_month", "all"):
+        where_date = "" if period == "all" else "AND submitted_at >= date('now', '-12 months')"
         async with db.execute(
-            """
-            SELECT strftime('%Y-%m', submitted_at) AS month,
-                   SUM(reward_czk)                 AS total_czk,
+            f"""
+            SELECT strftime('%Y-%m', submitted_at) AS label,
+                   ROUND(SUM(reward_czk), 2)       AS total_czk,
                    SUM(reward_sats)                AS total_sats,
                    COUNT(*)                        AS count
             FROM task_completions
             WHERE child_id = ?
               AND status IN ('approved', 'settled')
-              AND submitted_at >= date('now', '-12 months')
-            GROUP BY month
-            ORDER BY month
+              {where_date}
+            GROUP BY label
+            ORDER BY label
             """,
             (child_id,),
         ) as cur:
             rows = await cur.fetchall()
-        return [dict(r) for r in rows]
-
-    # Po dnech
-    if period == "all":
-        where_date = ""
-        params = (child_id,)
     else:
         days = 7 if period == "week" else 30
-        where_date = "AND submitted_at >= date('now', ? || ' days')"
-        params = (child_id, f"-{days}")
+        async with db.execute(
+            """
+            SELECT date(submitted_at)          AS label,
+                   ROUND(SUM(reward_czk), 2)   AS total_czk,
+                   SUM(reward_sats)             AS total_sats,
+                   COUNT(*)                    AS count
+            FROM task_completions
+            WHERE child_id = ?
+              AND status IN ('approved', 'settled')
+              AND submitted_at >= date('now', ? || ' days')
+            GROUP BY label
+            ORDER BY label
+            """,
+            (child_id, f"-{days}"),
+        ) as cur:
+            rows = await cur.fetchall()
+
+    return {
+        "child_id": child_id,
+        "child_name": child["name"],
+        "period": period,
+        "data": [dict(r) for r in rows]
+    }
+
+
+# ---------------------------------------------------------------------------
+# Souhrn dítěte
+# ---------------------------------------------------------------------------
+
+@router.get("/summary/{child_id}", summary="Celkový souhrn výdělků dítěte")
+async def summary(child_id: int, db=Depends(get_db)):
+    async with db.execute("SELECT id, name FROM children WHERE id = ?", (child_id,)) as cur:
+        child = await cur.fetchone()
+    if not child:
+        raise HTTPException(404, f"Dítě s id={child_id} neexistuje")
 
     async with db.execute(
-        f"""
-        SELECT date(submitted_at) AS day,
-               SUM(reward_czk)   AS total_czk,
-               SUM(reward_sats)  AS total_sats,
-               COUNT(*)          AS count
+        """
+        SELECT
+            COUNT(*)                        AS total_completions,
+            ROUND(SUM(reward_czk), 2)       AS total_czk,
+            SUM(reward_sats)                AS total_sats,
+            ROUND(AVG(reward_czk), 2)       AS avg_czk_per_task,
+            MIN(date(submitted_at))         AS first_completion,
+            MAX(date(submitted_at))         AS last_completion
         FROM task_completions
         WHERE child_id = ?
           AND status IN ('approved', 'settled')
-          {where_date}
-        GROUP BY day
-        ORDER BY day
         """,
-        params,
+        (child_id,),
+    ) as cur:
+        row = await cur.fetchone()
+
+    # Aktuální měsíc
+    async with db.execute(
+        """
+        SELECT ROUND(SUM(reward_czk), 2) AS czk, SUM(reward_sats) AS sats, COUNT(*) AS count
+        FROM task_completions
+        WHERE child_id = ?
+          AND status IN ('approved', 'settled')
+          AND strftime('%Y-%m', submitted_at) = strftime('%Y-%m', 'now')
+        """,
+        (child_id,),
+    ) as cur:
+        this_month = await cur.fetchone()
+
+    return {
+        "child_id": child_id,
+        "child_name": child["name"],
+        "overall": dict(row) if row else {},
+        "this_month": dict(this_month) if this_month else {}
+    }
+
+
+# ---------------------------------------------------------------------------
+# Přehled všech dětí
+# ---------------------------------------------------------------------------
+
+@router.get("/overview", summary="Přehled výdělků všech dětí (posledních 30 dní)")
+async def overview(db=Depends(get_db)):
+    async with db.execute(
+        """
+        SELECT c.id, c.name,
+               ROUND(SUM(tc.reward_czk), 2) AS total_czk,
+               SUM(tc.reward_sats)          AS total_sats,
+               COUNT(tc.id)                 AS completions
+        FROM children c
+        LEFT JOIN task_completions tc
+               ON tc.child_id = c.id
+              AND tc.status IN ('approved', 'settled')
+              AND tc.submitted_at >= date('now', '-30 days')
+        WHERE c.active = 1
+        GROUP BY c.id
+        ORDER BY total_czk DESC NULLS LAST
+        """
     ) as cur:
         rows = await cur.fetchall()
-
     return [dict(r) for r in rows]
