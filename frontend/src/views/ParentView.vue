@@ -183,15 +183,21 @@
         <div v-if="allTasks.length === 0" class="empty">Zatím žádné úkoly.</div>
         <div v-else class="table-scroll">
           <table class="table">
-            <thead><tr><th>Název</th><th>Odměna</th><th>Denní limit</th><th>Stav</th><th></th></tr></thead>
+            <thead><tr><th>Název</th><th>Odměna</th><th>Denní limit</th><th>Týdenní limit</th><th>Stav</th><th></th></tr></thead>
             <tbody>
               <tr v-for="task in allTasks" :key="task.id" :class="{ inactive: !task.active }">
                 <td><strong>{{ task.title }}</strong></td>
                 <td>{{ task.reward_czk }} CZK</td>
                 <td>
                   <span class="limit-badge">
-                    {{ task.daily_limit === 0 ? '∞ neomezeno' : task.daily_limit + '× za den' }}
+                    {{ task.daily_limit === 0 ? '∞' : task.daily_limit + '× / den' }}
                   </span>
+                </td>
+                <td>
+                  <span class="limit-badge limit-badge-week" v-if="task.weekly_limit > 0">
+                    {{ task.weekly_limit }}× / týden
+                  </span>
+                  <span class="muted" v-else>–</span>
                 </td>
                 <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
                 <td class="actions">
@@ -217,7 +223,7 @@
 
           <label class="form-label">Denní limit splnění</label>
           <div class="limit-options">
-            <button v-for="opt in limitOptions" :key="opt.value"
+            <button v-for="opt in dailyLimitOptions" :key="opt.value"
               class="btn btn-sm" :class="taskForm.daily_limit === opt.value ? 'btn-primary' : 'btn-ghost'"
               @click="taskForm.daily_limit = opt.value">
               {{ opt.label }}
@@ -225,6 +231,18 @@
           </div>
           <p class="field-hint">
             {{ taskForm.daily_limit === 0 ? 'Dítě může splnit úkol libovolněkrát za den.' : `Dítě může splnit úkol max. ${taskForm.daily_limit}× za den.` }}
+          </p>
+
+          <label class="form-label" style="margin-top: 0.75rem">Týdenní limit splnění</label>
+          <div class="limit-options">
+            <button v-for="opt in weeklyLimitOptions" :key="opt.value"
+              class="btn btn-sm" :class="taskForm.weekly_limit === opt.value ? 'btn-primary' : 'btn-ghost'"
+              @click="taskForm.weekly_limit = opt.value">
+              {{ opt.label }}
+            </button>
+          </div>
+          <p class="field-hint">
+            {{ taskForm.weekly_limit === 0 ? 'Týdenní limit není nastaven.' : `Dítě může splnit úkol max. ${taskForm.weekly_limit}× za týden.` }}
           </p>
 
           <div v-if="taskForm.id" style="margin-top: 0.5rem">
@@ -451,15 +469,24 @@ const qrModal       = ref({ show: false, qr: '', lnurl: '' })
 const toast         = ref({ show: false, msg: '', type: 'ok' })
 const childForm     = reactive({ show: false, id: null, name: '', payout_method: 'ln_address', ln_address: '', error: '', saving: false })
 const deleteModal   = reactive({ show: false, child: null, deleting: false, error: '' })
-const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, active: true, error: '', saving: false })
+const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, active: true, error: '', saving: false })
 const streakCfg     = reactive({ show: false, childId: null, childName: '', loading: false, saving: false, milestones: [], multipliers: [], error: '' })
 
-const limitOptions = [
+const dailyLimitOptions = [
   { value: 1, label: '1× za den' },
   { value: 2, label: '2× za den' },
   { value: 3, label: '3× za den' },
   { value: 5, label: '5× za den' },
   { value: 0, label: '∞ neomezeno' },
+]
+
+const weeklyLimitOptions = [
+  { value: 0, label: '– žádný' },
+  { value: 1, label: '1× týdně' },
+  { value: 2, label: '2× týdně' },
+  { value: 3, label: '3× týdně' },
+  { value: 5, label: '5× týdně' },
+  { value: 7, label: '7× týdně' },
 ]
 
 const activeChildren = computed(() => children.value.filter(c => c.active))
@@ -571,13 +598,14 @@ async function doDelete() {
 // ── Správa úkolů ──────────────────────────────────────────────────────────────
 function openTaskForm(task) {
   if (task) {
-    taskForm.id          = task.id
-    taskForm.title       = task.title
-    taskForm.reward_czk  = task.reward_czk
-    taskForm.daily_limit = task.daily_limit ?? 1
-    taskForm.active      = task.active
+    taskForm.id           = task.id
+    taskForm.title        = task.title
+    taskForm.reward_czk   = task.reward_czk
+    taskForm.daily_limit  = task.daily_limit ?? 1
+    taskForm.weekly_limit = task.weekly_limit ?? 0
+    taskForm.active       = task.active
   } else {
-    taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5; taskForm.daily_limit = 1; taskForm.active = true
+    taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5; taskForm.daily_limit = 1; taskForm.weekly_limit = 0; taskForm.active = true
   }
   taskForm.error = ''; taskForm.saving = false; taskForm.show = true
 }
@@ -585,9 +613,10 @@ function openTaskForm(task) {
 async function saveTask() {
   taskForm.error = ''; taskForm.saving = true
   const payload = {
-    title:       taskForm.title.trim(),
-    reward_czk:  taskForm.reward_czk,
-    daily_limit: taskForm.daily_limit,
+    title:        taskForm.title.trim(),
+    reward_czk:   taskForm.reward_czk,
+    daily_limit:  taskForm.daily_limit,
+    weekly_limit: taskForm.weekly_limit,
     ...(taskForm.id ? { active: taskForm.active } : {})
   }
   try {
@@ -729,6 +758,7 @@ function showToast(msg, type = 'ok') {
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
 .limit-options { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .limit-badge { font-size: 0.8rem; padding: 0.15rem 0.6rem; border-radius: 9999px; background: #e8f4fd; color: #1a6a9a; font-weight: 500; }
+.limit-badge-week { background: #f0ebff; color: #5c35a0; }
 /* Streak config rows */
 .streak-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
 .streak-row-edit { display: flex; align-items: center; gap: 0.5rem; }
