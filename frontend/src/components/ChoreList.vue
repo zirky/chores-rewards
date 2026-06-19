@@ -32,40 +32,45 @@ const emit = defineEmits(['submitted'])
 const submitted = ref(new Set())
 const loading   = ref(null)
 
-function playDing() {
+function playFanfare() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    const master = ctx.createGain()
+    master.gain.setValueAtTime(0.28, ctx.currentTime)
+    master.connect(ctx.destination)
 
-    // První tón — vysoký "ding"
-    const osc1 = ctx.createOscillator()
-    const gain1 = ctx.createGain()
-    osc1.connect(gain1)
-    gain1.connect(ctx.destination)
-    osc1.type = 'sine'
-    osc1.frequency.setValueAtTime(1046, ctx.currentTime)        // C6
-    osc1.frequency.exponentialRampToValueAtTime(1318, ctx.currentTime + 0.08) // E6
-    gain1.gain.setValueAtTime(0.35, ctx.currentTime)
-    gain1.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5)
-    osc1.start(ctx.currentTime)
-    osc1.stop(ctx.currentTime + 0.5)
+    // Helper: přehrá jeden tón
+    function note(freq, startTime, duration, type = 'triangle') {
+      const osc  = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.connect(gain)
+      gain.connect(master)
+      osc.type = type
+      osc.frequency.setValueAtTime(freq, startTime)
+      // Attack
+      gain.gain.setValueAtTime(0.001, startTime)
+      gain.gain.linearRampToValueAtTime(1.0, startTime + 0.03)
+      // Sustain + release
+      gain.gain.setValueAtTime(1.0, startTime + duration - 0.05)
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration)
+      osc.start(startTime)
+      osc.stop(startTime + duration + 0.05)
+    }
 
-    // Druhý tón — očko navíč (+80ms)
-    const osc2 = ctx.createOscillator()
-    const gain2 = ctx.createGain()
-    osc2.connect(gain2)
-    gain2.connect(ctx.destination)
-    osc2.type = 'sine'
-    osc2.frequency.setValueAtTime(1568, ctx.currentTime + 0.08) // G6
-    gain2.gain.setValueAtTime(0.0, ctx.currentTime)
-    gain2.gain.setValueAtTime(0.25, ctx.currentTime + 0.08)
-    gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6)
-    osc2.start(ctx.currentTime)
-    osc2.stop(ctx.currentTime + 0.6)
+    const t = ctx.currentTime
 
-    // Uvolnění kontextu po dohrání
-    setTimeout(() => ctx.close(), 800)
+    // Ta  -  Da  -  DAAAA!
+    // G4     B4     D5 (chord G major)
+    note(392,  t + 0.00, 0.15)   // G4  – krátce
+    note(493,  t + 0.13, 0.15)   // B4  – krátce
+    note(587,  t + 0.26, 0.55)   // D5  – dlouze, vyvrcholení
+
+    // Přidej alikvóty pro bohatší zvuk na finálním tónu
+    note(587 * 2, t + 0.26, 0.55, 'sine')  // D6 oktáva, tišší
+
+    setTimeout(() => ctx.close(), 1200)
   } catch {
-    // Web Audio API není podporováno — tiše ignoruj
+    // Web Audio API nepodporóváno
   }
 }
 
@@ -75,7 +80,7 @@ async function submit(taskId) {
   try {
     await submitCompletion(props.childId, taskId)
     submitted.value = new Set([...submitted.value, taskId])
-    playDing()
+    playFanfare()
     emit('submitted')
   } catch (e) {
     alert('Chyba při odesílání: ' + e.message)
