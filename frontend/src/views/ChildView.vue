@@ -1,12 +1,10 @@
 <template>
   <div>
-    <!-- Hlavička s jménem dítěte -->
     <div class="card child-header">
       <h2>👋 Ahoj, {{ childName }}!</h2>
       <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
     </div>
 
-    <!-- Kurz BTC/CZK + BTC/USD -->
     <div class="card rate-card">
       <span v-if="rate" class="rate-values">
         ⚡ BTC/CZK: {{ rate.rate_czk_per_btc.toLocaleString('cs-CZ') }}
@@ -16,7 +14,6 @@
       <span v-else class="muted">Načítám kurz…</span>
     </div>
 
-    <!-- Moje úkoly -->
     <div class="card">
       <h2>📝 Moje úkoly</h2>
       <div v-if="loading" class="skeleton-list">
@@ -26,15 +23,9 @@
         <span class="empty-icon">📭</span>
         <p>Rodič zatím nepřidal žádné úkoly.</p>
       </div>
-      <ChoreList
-        v-else
-        :tasks="tasks"
-        :childId="childId"
-        @submitted="loadHistory"
-      />
+      <ChoreList v-else :tasks="tasks" :childId="childId" @submitted="loadHistory" />
     </div>
 
-    <!-- Statistiky -->
     <div class="card stats">
       <h2>⚡ Mé saty</h2>
       <div class="stat-row">
@@ -57,15 +48,14 @@
       </div>
     </div>
 
-    <!-- Graf výdělků -->
     <div class="card">
       <div class="chart-header">
         <h2>📈 Výdělky</h2>
         <div class="period-toggle">
-          <button :class="['btn-period', earningsPeriod === 'week' ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
-          <button :class="['btn-period', earningsPeriod === 'month' ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
-          <button :class="['btn-period', earningsPeriod === 'current_month' ? 'active' : '']" @click="switchPeriod('current_month')">Měsíc</button>
-          <button :class="['btn-period', earningsPeriod === 'all' ? 'active' : '']" @click="switchPeriod('all')">Vše</button>
+          <button :class="['btn-period', earningsPeriod === 'week'          ? 'active' : '']" @click="switchPeriod('week')">7 dní</button>
+          <button :class="['btn-period', earningsPeriod === 'month'         ? 'active' : '']" @click="switchPeriod('month')">30 dní</button>
+          <button :class="['btn-period', earningsPeriod === 'current_month' ? 'active' : '']" @click="switchPeriod('current_month')">Měsíce</button>
+          <button :class="['btn-period', earningsPeriod === 'all'           ? 'active' : '']" @click="switchPeriod('all')">Vše</button>
         </div>
       </div>
       <div v-if="earningsLoading" class="muted">Načítám graf…</div>
@@ -78,7 +68,6 @@
       </div>
     </div>
 
-    <!-- Historie -->
     <div class="card">
       <h2>📊 Můj postup</h2>
       <div v-if="historyLoading" class="muted">Načítám…</div>
@@ -109,6 +98,8 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
 import { getTasks, getHistory, getRate, getEarnings } from '../api.js'
+
+const MONTH_NAMES = ['Led','Úno','Bře','Dub','Kvě','Čvn','Čvc','Srp','Zář','Říj','Lis','Pro']
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -163,15 +154,22 @@ async function switchPeriod(p) {
   await loadEarnings()
 }
 
+function formatLabel(r) {
+  if (earningsPeriod.value === 'current_month') {
+    // r.month = 'YYYY-MM'
+    const [year, month] = r.month.split('-')
+    return MONTH_NAMES[parseInt(month) - 1] + ' ' + year
+  }
+  const d = new Date(r.day)
+  return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
+}
+
 function renderChart() {
   if (!chartCanvas.value || earnings.value.length === 0) return
   if (chartInstance) { chartInstance.destroy(); chartInstance = null }
 
-  const labels = earnings.value.map(r => {
-    const d = new Date(r.day)
-    return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' })
-  })
-  const data = earnings.value.map(r => Number(r.total_czk) || 0)
+  const labels = earnings.value.map(r => formatLabel(r))
+  const data   = earnings.value.map(r => Number(r.total_czk) || 0)
 
   chartInstance = new window.Chart(chartCanvas.value, {
     type: 'bar',
@@ -190,17 +188,10 @@ function renderChart() {
       responsive: true,
       plugins: {
         legend: { display: false },
-        tooltip: {
-          callbacks: {
-            label: ctx => ` ${ctx.parsed.y} Kč`
-          }
-        }
+        tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.y} Kč` } }
       },
       scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { callback: v => v + ' Kč' }
-        }
+        y: { beginAtZero: true, ticks: { callback: v => v + ' Kč' } }
       }
     }
   })
@@ -211,26 +202,13 @@ function fmt(dt) {
 }
 
 function statusLabel(s) {
-  return {
-    submitted: 'Čeká',
-    approved:  'Schváleno',
-    rejected:  'Zamítnuto',
-    settled:   'Vyplaceno'
-  }[s] || s
+  return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s
 }
 
-const pendingCount = computed(() =>
-  history.value.filter(c => c.status === 'submitted').length
-)
-const approvedSats = computed(() =>
-  history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
-)
-const approvedCzk = computed(() =>
-  history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_czk || 0), 0).toFixed(2)
-)
-const settledSats = computed(() =>
-  history.value.filter(c => c.status === 'settled').reduce((s, c) => s + (c.reward_sats || 0), 0)
-)
+const pendingCount = computed(() => history.value.filter(c => c.status === 'submitted').length)
+const approvedSats = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0))
+const approvedCzk  = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_czk  || 0), 0).toFixed(2))
+const settledSats  = computed(() => history.value.filter(c => c.status === 'settled' ).reduce((s, c) => s + (c.reward_sats || 0), 0))
 </script>
 
 <style scoped>
@@ -240,14 +218,9 @@ const settledSats = computed(() =>
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: #888; }
 .empty-icon  { font-size: 2.5rem; }
 .rate-card {
-  background: #1a1a2e;
-  color: #ccc;
-  font-size: 0.9rem;
-  padding: 0.7rem 1.5rem;
-  border-radius: 12px;
-  margin-bottom: 1.5rem;
-  display: flex;
-  align-items: center;
+  background: #1a1a2e; color: #ccc; font-size: 0.9rem;
+  padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem;
+  display: flex; align-items: center;
 }
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: #555; }
@@ -263,11 +236,9 @@ const settledSats = computed(() =>
 .stat-label  { font-size: 0.78rem; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
 .skeleton-list { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0; }
 .skeleton-row  {
-  height: 2.5rem;
-  border-radius: 8px;
+  height: 2.5rem; border-radius: 8px;
   background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
+  background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
 }
 @keyframes shimmer {
   0%   { background-position: -200% 0; }
@@ -280,16 +251,11 @@ const settledSats = computed(() =>
 .badge-settled   { background: #cce5ff; color: #004085; }
 .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
 .chart-header h2 { margin: 0; }
-.period-toggle { display: flex; gap: 0.4rem; }
+.period-toggle { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .btn-period {
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  border: 2px solid #e94560;
-  background: transparent;
-  color: #e94560;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
+  padding: 0.25rem 0.75rem; border-radius: 9999px;
+  border: 2px solid #e94560; background: transparent; color: #e94560;
+  font-size: 0.82rem; font-weight: 600; cursor: pointer;
   transition: background .15s, color .15s;
 }
 .btn-period.active { background: #e94560; color: #fff; }
