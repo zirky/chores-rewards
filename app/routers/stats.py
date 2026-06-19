@@ -54,30 +54,45 @@ async def seed_data(db=Depends(get_db)):
     task3 = cur.lastrowid
     await db.commit()
 
-    # Dokončení úkolů – posledních 6 měsíců, různé dny
+    # Dokončení úkolů – posledních 6 měsíců
+    # Každý den: 1-4 záznamy, ~70% dní aktivních
+    # Každý 5. den záměrně 3-4 úkoly za den (test multiplikátoru)
     import random
     from datetime import datetime, timedelta
 
     random.seed(42)
     entries = []
     base = datetime.now()
+    tasks = [task1, task2, task3]
+    rewards = {task1: 10.0, task2: 15.0, task3: 20.0}
 
     for child_id in [child1, child2]:
         for days_ago in range(180, 0, -1):
-            # ~60% dní má záznamy
-            if random.random() < 0.6:
-                day = base - timedelta(days=days_ago)
-                day_str = day.strftime("%Y-%m-%d %H:%M:%S")
-                task_id = random.choice([task1, task2, task3])
-                reward = random.choice([10.0, 15.0, 20.0])
+            day = base - timedelta(days=days_ago)
+
+            # Každý 5. den – 3 nebo 4 úkoly (test multiplikátoru)
+            if days_ago % 5 == 0:
+                count = random.randint(3, 4)
+            elif random.random() < 0.65:
+                count = random.randint(1, 2)
+            else:
+                continue  # tento den bez úkolů
+
+            for seq in range(count):
+                task_id = random.choice(tasks)
+                reward = rewards[task_id]
                 status = random.choice(["approved", "settled", "approved", "settled", "submitted"])
+                # Rozlož časy v rámci dne
+                hour = 8 + seq * 2 + random.randint(0, 1)
+                minute = random.randint(0, 59)
+                ts = day.replace(hour=min(hour, 22), minute=minute, second=0)
                 entries.append((
                     child_id, task_id, status,
                     day.strftime("%Y-%W"),
                     reward,
                     int(reward * 1000),  # mock sats
                     1500000.0,
-                    day_str,
+                    ts.strftime("%Y-%m-%d %H:%M:%S"),
                     "seed"
                 ))
 
@@ -97,7 +112,7 @@ async def seed_data(db=Depends(get_db)):
         "inserted": len(entries),
         "children": [child1, child2],
         "tasks": [task1, task2, task3],
-        "note": "Odstraň seed data pomocí DELETE /api/stats/seed"
+        "note": "Seed obsahuje dny s 3-4 úkoly (každý 5. den) pro testování multiplikátoru."
     }
 
 
