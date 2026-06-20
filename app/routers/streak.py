@@ -22,39 +22,75 @@ class StreakConfig(BaseModel):
     milestones: List[Milestone]
     multipliers: List[Multiplier]
 
+class RankLabel(BaseModel):
+    min_days: int
+    label: str
+    icon: str
+
+class RankLabelsConfig(BaseModel):
+    ranks: List[RankLabel]
+
 # ---------------------------------------------------------------------------
-# Rank definice
+# Vychozi rank definice (fallback pokud nejsou v DB)
 # ---------------------------------------------------------------------------
 
-RANK_LEVELS = [
-    {"min_days": 90, "icon": "🌋",     "label": "Nesmrtelný"},
+DEFAULT_RANK_LEVELS = [
+    {"min_days": 90, "icon": "🌋",     "label": "Nesmrteln\u00fd"},
     {"min_days": 60, "icon": "⚡",     "label": "Legenda"},
     {"min_days": 30, "icon": "☄️",     "label": "Chuck Norris"},
     {"min_days": 14, "icon": "🥋",     "label": "Cimrman"},
-    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zapálený"},
-    {"min_days":  3, "icon": "🔥🔥",   "label": "Pilný"},
-    {"min_days":  1, "icon": "🔥",     "label": "Začátečník"},
+    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zap\u00e1len\u00fd"},
+    {"min_days":  3, "icon": "🔥🔥",   "label": "Piln\u00fd"},
+    {"min_days":  1, "icon": "🔥",     "label": "Za\u010d\u00e1te\u010dn\u00edk"},
 ]
 
-def get_rank(streak: int):
-    for level in RANK_LEVELS:
+
+async def _get_rank_levels(child_id: int, db) -> list:
+    """Nacte rank levels z DB; pokud neexistuji, vrati defaulty."""
+    async with db.execute(
+        "SELECT min_days, label, icon FROM streak_rank_labels WHERE child_id = ? ORDER BY min_days DESC",
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    if rows:
+        return [dict(r) for r in rows]
+    return DEFAULT_RANK_LEVELS
+
+
+async def _ensure_default_rank_labels(child_id: int, db):
+    """Vlozi vychozi rank labels pokud pro dite jeste nejsou."""
+    async with db.execute(
+        "SELECT COUNT(*) FROM streak_rank_labels WHERE child_id = ?", (child_id,)
+    ) as cur:
+        count = (await cur.fetchone())[0]
+    if count == 0:
+        for level in DEFAULT_RANK_LEVELS:
+            await db.execute(
+                "INSERT INTO streak_rank_labels (child_id, min_days, label, icon) VALUES (?, ?, ?, ?)",
+                (child_id, level["min_days"], level["label"], level["icon"])
+            )
+        await db.commit()
+
+
+def _get_rank_from_levels(streak: int, rank_levels: list):
+    for level in rank_levels:  # serazeno DESC podle min_days
         if streak >= level["min_days"]:
             return {"icon": level["icon"], "label": level["label"]}
-    return {"icon": "💤", "label": "Žádný streak"}
+    return {"icon": "💤", "label": "\u017d\u00e1dn\u00fd streak"}
+
 
 # ---------------------------------------------------------------------------
-# Pomocné funkce
+# Pomocne funkce
 # ---------------------------------------------------------------------------
 
 async def ensure_default_config(child_id: int, db):
-    """Vytvoří výchozí konfiguraci pokud neexistuje."""
+    """Vytvori vychozi konfiguraci pokud neexistuje."""
     async with db.execute(
         "SELECT COUNT(*) FROM streak_milestones WHERE child_id = ?", (child_id,)
     ) as cur:
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        # Rozšířené milníky pro klouzavý streak bez měsíční hranice
         defaults_milestones = [
             (3,  100),
             (7,  300),
@@ -81,11 +117,13 @@ async def ensure_default_config(child_id: int, db):
                 "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
                 (child_id, float(min_avg), factor)
             )
+
+    await _ensure_default_rank_labels(child_id, db)
     await db.commit()
 
 
 async def get_approved_days_in_window(child_id: int, since: date, db) -> dict:
-    """Vrátí dict {day_iso: count} pro approved/settled tasky od `since` do dnes."""
+    """Vrati dict {day_iso: count} pro approved/settled tasky od `since` do dnes."""
     async with db.execute(
         """
         SELECT date(submitted_at) AS day, COUNT(*) AS cnt
@@ -121,9 +159,9 @@ async def get_pending_days_in_window(child_id: int, since: date, db) -> dict:
 
 def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> list:
     """
-    Projde dny od `since` do `up_to` a vrátí seznam runů.
-    Každý run: {start, end, days, last_day_count, closed}
-    Run je 'closed' pokud za ním přišel den bez aktivity (nebo je up_to minulost).
+    Projde dny od `since` do `up_to` a vrati seznam runu.
+    Kazdy run: {start, end, days, last_day_count, closed}
+    Run je 'closed' pokud za nim prisel den bez aktivity (nebo up_to < today).
     """
     runs = []
     current_run = None
@@ -154,7 +192,6 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
         d += timedelta(days=1)
 
     if current_run is not None:
-        # Run uzavřeme pouze pokud up_to < today (tzn. minulost)
         current_run["closed"] = (up_to < today)
         runs.append(current_run)
 
@@ -186,19 +223,17 @@ async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float
 
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     """
-    Projde všechny uzavřené runy (run_end < today) a zapíše chybějící bonusy.
-    Duplicity brání UNIQUE(child_id, run_start, streak_days) v DB.
-    Tato funkce se volá po každém schválení tasku.
+    Projde vsechny uzavrene runy (run_end < today) a zapise chybejici bonusy.
+    Duplicity brani UNIQUE(child_id, run_start, streak_days) v DB.
+    Tato funkce se vola po kazdem schvaleni tasku.
     """
     today = date.today()
-    # Okno: max 180 dní zpět (dostatečné pro nejdelší možný run)
     since = today - timedelta(days=180)
 
     approved_days = await get_approved_days_in_window(child_id, since, db)
     if not approved_days:
         return
 
-    # Procházíme až do včerejška – dnešní run ještě může pokračovat
     yesterday = today - timedelta(days=1)
     runs = compute_streaks_in_window(approved_days, since, yesterday)
 
@@ -222,7 +257,7 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
                     )
                 )
             except Exception:
-                # UNIQUE constraint violation = bonus již existuje, skip
+                # UNIQUE constraint violation = bonus jiz existuje, skip
                 pass
 
     await db.commit()
@@ -306,15 +341,16 @@ async def get_level_counts(child_id: int, db) -> list:
     ) as cur:
         rows = await cur.fetchall()
 
-    counts = {level["label"]: 0 for level in RANK_LEVELS}
+    rank_levels = await _get_rank_levels(child_id, db)
+    counts = {level["label"]: 0 for level in rank_levels}
     for row in rows:
-        rank = get_rank(row["max_days"])
+        rank = _get_rank_from_levels(row["max_days"], rank_levels)
         label = rank["label"]
         if label in counts:
             counts[label] += 1
 
     result = []
-    for level in reversed(RANK_LEVELS):
+    for level in reversed(rank_levels):  # Zacatecnik -> Nesmrtelny
         result.append({
             "label": level["label"],
             "icon": level["icon"],
@@ -329,7 +365,7 @@ async def get_level_counts(child_id: int, db) -> list:
 
 @router.get("/status/{child_id}")
 async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
-    """Vrátí aktuální streak dítěte. ?demo=1 vrátí testovací data."""
+    """Vrati aktualni streak ditete. ?demo=1 vrati testovaci data."""
     await ensure_default_config(child_id, db)
 
     if demo:
@@ -351,7 +387,8 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
         streak_info = await compute_streak(child_id, db)
 
     streak = streak_info["current_streak"]
-    rank = get_rank(streak)
+    rank_levels = await _get_rank_levels(child_id, db)
+    rank = _get_rank_from_levels(streak, rank_levels)
     next_milestone = await get_next_milestone(child_id, streak, db)
     current_milestone = await get_current_milestone(child_id, streak, db)
 
@@ -411,6 +448,29 @@ async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
         await db.execute(
             "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
             (child_id, float(m.min_avg), m.factor)
+        )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/ranks/{child_id}",
+            dependencies=[Depends(__import__('app.auth', fromlist=['require_parent']).require_parent)])
+async def get_rank_labels(child_id: int, db=Depends(get_db)):
+    """Vrati editovatelne rank labely pro dite (rodic)."""
+    await ensure_default_config(child_id, db)
+    ranks = await _get_rank_levels(child_id, db)
+    return {"ranks": ranks}
+
+
+@router.put("/ranks/{child_id}",
+            dependencies=[Depends(__import__('app.auth', fromlist=['require_parent']).require_parent)])
+async def save_rank_labels(child_id: int, cfg: RankLabelsConfig, db=Depends(get_db)):
+    """Ulozi editovane rank labely (rodic). min_days musi odpovidat existujicim milestonum."""
+    await db.execute("DELETE FROM streak_rank_labels WHERE child_id = ?", (child_id,))
+    for r in cfg.ranks:
+        await db.execute(
+            "INSERT INTO streak_rank_labels (child_id, min_days, label, icon) VALUES (?, ?, ?, ?)",
+            (child_id, r.min_days, r.label, r.icon)
         )
     await db.commit()
     return {"ok": True}
