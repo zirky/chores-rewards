@@ -6,11 +6,13 @@
         <button :class="{ active: view === 'child' }"  @click="view = 'child'">👦 Dítě</button>
         <button :class="{ active: view === 'stats' }"  @click="view = 'stats'">📊 Statistiky</button>
         <button :class="{ active: view === 'parent' }" @click="view = 'parent'">👨 Rodič</button>
+        <button class="theme-btn" @click="toggle" :aria-label="theme === 'dark' ? 'Přepnout na světlý režim' : 'Přepnout na tmavý režim'">
+          {{ theme === 'dark' ? '☀️' : '🌙' }}
+        </button>
       </div>
     </nav>
 
     <main>
-      <!-- Výběr dítěte (pouze v dětském pohledu) -->
       <div v-if="view === 'child'" class="child-selector card">
         <label class="selector-label">Kdo jsi?</label>
         <div class="selector-buttons">
@@ -56,6 +58,9 @@ import ChildView  from './views/ChildView.vue'
 import ParentView from './views/ParentView.vue'
 import StatsView  from './views/StatsView.vue'
 import { getChildrenPublic } from './api.js'
+import { useTheme } from './composables/useTheme.js'
+
+const { theme, toggle } = useTheme()
 
 const view            = ref('child')
 const children        = ref([])
@@ -68,64 +73,212 @@ onMounted(async () => {
     if (children.value.length === 1) {
       selectedChild.value = children.value[0]
     }
-  } catch (e) {
-    // Backend ned ostupný při loadu
-  } finally {
+  } catch (e) {}
+  finally {
     loadingChildren.value = false
   }
 })
 </script>
 
 <style>
+/* ─── Design tokens ─────────────────────────────────────────── */
+:root, [data-theme="light"] {
+  --bg:           #f0f2f5;
+  --surface:      #ffffff;
+  --surface-2:    #f8f9fa;
+  --border:       #e8e8e8;
+  --border-strong:#dddddd;
+  --text:         #1a1a2e;
+  --text-muted:   #666666;
+  --text-faint:   #999999;
+  --text-inverse: #ffffff;
+  --accent:       #e94560;
+  --accent-hover: #c73652;
+  --accent-bg:    #fff5f7;
+  --navy:         #1a1a2e;
+  --navy-text:    #cccccc;
+  --success-bg:   #d4edda;
+  --success-text: #155724;
+  --warn-bg:      #fff3cd;
+  --warn-text:    #856404;
+  --danger-bg:    #f8d7da;
+  --danger-text:  #721c24;
+  --info-bg:      #cce5ff;
+  --info-text:    #004085;
+  --shadow:       0 2px 8px rgba(0,0,0,0.08);
+  --shadow-md:    0 4px 16px rgba(0,0,0,0.12);
+  --input-border: #dddddd;
+  --input-bg:     #ffffff;
+  --table-head-bg:#ffffff;
+  --table-row-sep:#f0f0f0;
+  --scroll-border:#f0f0f0;
+  --sticky-shadow:0 1px 0 #eeeeee;
+  --skeleton-a:   #f0f0f0;
+  --skeleton-b:   #e0e0e0;
+  --limit-day-bg: #e8f4fd;
+  --limit-day-txt:#1a6a9a;
+  --limit-wk-bg:  #f0ebff;
+  --limit-wk-txt: #5c35a0;
+  --ln-color:     #016e5b;
+}
+
+[data-theme="dark"] {
+  --bg:           #111113;
+  --surface:      #1c1b19;
+  --surface-2:    #252422;
+  --border:       #2e2d2b;
+  --border-strong:#393836;
+  --text:         #cdccca;
+  --text-muted:   #888785;
+  --text-faint:   #555452;
+  --text-inverse: #1c1b19;
+  --accent:       #f0607a;
+  --accent-hover: #d94a62;
+  --accent-bg:    #2a1a1e;
+  --navy:         #252422;
+  --navy-text:    #9a9896;
+  --success-bg:   #1a3326;
+  --success-text: #6daa82;
+  --warn-bg:      #2e2410;
+  --warn-text:    #d4a843;
+  --danger-bg:    #2e1516;
+  --danger-text:  #e08080;
+  --info-bg:      #0e1f33;
+  --info-text:    #6aacdd;
+  --shadow:       0 2px 8px rgba(0,0,0,0.35);
+  --shadow-md:    0 4px 16px rgba(0,0,0,0.45);
+  --input-border: #393836;
+  --input-bg:     #252422;
+  --table-head-bg:#1c1b19;
+  --table-row-sep:#252422;
+  --scroll-border:#2e2d2b;
+  --sticky-shadow:0 1px 0 #2e2d2b;
+  --skeleton-a:   #252422;
+  --skeleton-b:   #2e2d2b;
+  --limit-day-bg: #0e2030;
+  --limit-day-txt:#6aacdd;
+  --limit-wk-bg:  #1e1530;
+  --limit-wk-txt: #a882e0;
+  --ln-color:     #4fad8c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg:           #111113;
+    --surface:      #1c1b19;
+    --surface-2:    #252422;
+    --border:       #2e2d2b;
+    --border-strong:#393836;
+    --text:         #cdccca;
+    --text-muted:   #888785;
+    --text-faint:   #555452;
+    --text-inverse: #1c1b19;
+    --accent:       #f0607a;
+    --accent-hover: #d94a62;
+    --accent-bg:    #2a1a1e;
+    --navy:         #252422;
+    --navy-text:    #9a9896;
+    --success-bg:   #1a3326;
+    --success-text: #6daa82;
+    --warn-bg:      #2e2410;
+    --warn-text:    #d4a843;
+    --danger-bg:    #2e1516;
+    --danger-text:  #e08080;
+    --info-bg:      #0e1f33;
+    --info-text:    #6aacdd;
+    --shadow:       0 2px 8px rgba(0,0,0,0.35);
+    --shadow-md:    0 4px 16px rgba(0,0,0,0.45);
+    --input-border: #393836;
+    --input-bg:     #252422;
+    --table-head-bg:#1c1b19;
+    --table-row-sep:#252422;
+    --scroll-border:#2e2d2b;
+    --sticky-shadow:0 1px 0 #2e2d2b;
+    --skeleton-a:   #252422;
+    --skeleton-b:   #2e2d2b;
+    --limit-day-bg: #0e2030;
+    --limit-day-txt:#6aacdd;
+    --limit-wk-bg:  #1e1530;
+    --limit-wk-txt: #a882e0;
+    --ln-color:     #4fad8c;
+  }
+}
+
+/* ─── Reset & base ──────────────────────────────────────────── */
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #333; }
+body {
+  font-family: 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  transition: background 0.2s, color 0.2s;
+}
 #app { min-height: 100vh; }
 
+/* ─── Navbar ────────────────────────────────────────────────── */
 .navbar {
-  background: #1a1a2e;
-  color: white;
+  background: var(--navy);
+  color: var(--navy-text);
   padding: 1rem 2rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-.brand { font-size: 1.4rem; font-weight: bold; }
+.brand { font-size: 1.4rem; font-weight: bold; color: var(--text-inverse); }
+.nav-links { display: flex; align-items: center; gap: 0.25rem; }
 .nav-links button {
   background: transparent;
-  border: 2px solid #fff;
-  color: white;
+  border: 2px solid rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.85);
   padding: 0.4rem 1.2rem;
   border-radius: 20px;
   cursor: pointer;
-  margin-left: 0.5rem;
+  margin-left: 0.25rem;
   font-size: 1rem;
-  transition: background 0.2s;
+  transition: background 0.2s, border-color 0.2s;
 }
 .nav-links button.active,
 .nav-links button:hover {
-  background: #e94560;
-  border-color: #e94560;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.theme-btn {
+  font-size: 1.1rem !important;
+  padding: 0.3rem 0.6rem !important;
+  border-radius: 50% !important;
+  line-height: 1;
+  border: 2px solid rgba(255,255,255,0.2) !important;
+  background: rgba(255,255,255,0.06) !important;
+  color: rgba(255,255,255,0.8) !important;
+}
+.theme-btn:hover {
+  background: rgba(255,255,255,0.15) !important;
+  border-color: rgba(255,255,255,0.4) !important;
 }
 
+/* ─── Layout ─────────────────────────────────────────────────── */
 main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
 
+/* ─── Card ───────────────────────────────────────────────────── */
 .card {
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 1.5rem;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
 }
 
-h2 { margin-bottom: 1rem; color: #1a1a2e; }
+h2 { margin-bottom: 1rem; color: var(--text); }
 
+/* ─── Child selector ─────────────────────────────────────────── */
 .child-selector { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; }
-.selector-label { font-weight: 600; color: #1a1a2e; white-space: nowrap; }
+.selector-label { font-weight: 600; color: var(--text); white-space: nowrap; }
 .selector-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .child-btn {
-  background: #f0f2f5;
+  background: var(--surface-2);
   border: 2px solid transparent;
-  color: #333;
+  color: var(--text);
   padding: 0.4rem 1.2rem;
   border-radius: 20px;
   font-size: 1rem;
@@ -135,13 +288,14 @@ h2 { margin-bottom: 1rem; color: #1a1a2e; }
 }
 .child-btn.active,
 .child-btn:hover {
-  background: #e94560;
-  color: white;
-  border-color: #e94560;
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
 }
-.muted { color: #888; font-style: italic; }
-.muted-center { text-align: center; color: #888; font-style: italic; }
+.muted       { color: var(--text-muted); font-style: italic; }
+.muted-center { text-align: center; color: var(--text-muted); font-style: italic; }
 
+/* ─── Buttons ────────────────────────────────────────────────── */
 .btn {
   padding: 0.5rem 1.2rem;
   border: none;
@@ -149,14 +303,15 @@ h2 { margin-bottom: 1rem; color: #1a1a2e; }
   cursor: pointer;
   font-size: 0.95rem;
   font-weight: 600;
-  transition: opacity 0.2s;
+  transition: opacity 0.2s, background 0.15s;
 }
-.btn:hover { opacity: 0.85; }
-.btn-primary   { background: #e94560; color: white; }
-.btn-success   { background: #28a745; color: white; }
-.btn-danger    { background: #dc3545; color: white; }
-.btn-secondary { background: #6c757d; color: white; }
+.btn:hover { opacity: 0.88; }
+.btn-primary   { background: var(--accent);   color: #fff; }
+.btn-success   { background: #28a745;          color: #fff; }
+.btn-danger    { background: #dc3545;          color: #fff; }
+.btn-secondary { background: #6c757d;          color: #fff; }
 
+/* ─── Badges ─────────────────────────────────────────────────── */
 .badge {
   display: inline-block;
   padding: 0.2rem 0.6rem;
@@ -164,8 +319,8 @@ h2 { margin-bottom: 1rem; color: #1a1a2e; }
   font-size: 0.8rem;
   font-weight: 600;
 }
-.badge-pending  { background: #fff3cd; color: #856404; }
-.badge-approved { background: #d1e7dd; color: #0f5132; }
-.badge-rejected { background: #f8d7da; color: #842029; }
-.badge-settled  { background: #cfe2ff; color: #084298; }
+.badge-pending  { background: var(--warn-bg);    color: var(--warn-text); }
+.badge-approved { background: var(--success-bg); color: var(--success-text); }
+.badge-rejected { background: var(--danger-bg);  color: var(--danger-text); }
+.badge-settled  { background: var(--info-bg);    color: var(--info-text); }
 </style>

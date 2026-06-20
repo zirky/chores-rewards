@@ -116,7 +116,7 @@
         </div>
       </div>
 
-      <!-- Potvrzení smazání dítěte -->
+      <!-- Potvrzení smazání -->
       <div v-if="deleteModal.show" class="overlay" @click.self="deleteModal.show = false">
         <div class="modal modal-danger">
           <h3>🗑️ Trvale vymazat dítě?</h3>
@@ -136,10 +136,8 @@
       <div v-if="streakCfg.show" class="overlay" @click.self="streakCfg.show = false">
         <div class="modal modal-wide">
           <h3>🔥 Streak bonusy – {{ streakCfg.childName }}</h3>
-
           <div v-if="streakCfg.loading" class="muted">Načítám…</div>
           <template v-else>
-            <!-- Milníky -->
             <label class="form-label">Milníky (dny → base sats)</label>
             <div class="streak-rows">
               <div v-for="(m, i) in streakCfg.milestones" :key="i" class="streak-row-edit">
@@ -150,8 +148,6 @@
               </div>
             </div>
             <button class="btn btn-ghost btn-sm" @click="streakCfg.milestones.push({ days: 0, base_sats: 0 })">+ Přidat milník</button>
-
-            <!-- Multiplikátory -->
             <label class="form-label" style="margin-top: 1rem">Multiplikátory (avg úkolů/den → faktor)</label>
             <div class="streak-rows">
               <div v-for="(m, i) in streakCfg.multipliers" :key="i" class="streak-row-edit">
@@ -162,7 +158,6 @@
               </div>
             </div>
             <button class="btn btn-ghost btn-sm" @click="streakCfg.multipliers.push({ min_avg: 0, factor: 1 })">+ Přidat multiplikátor</button>
-
             <p v-if="streakCfg.error" class="error-msg">{{ streakCfg.error }}</p>
             <div class="modal-actions">
               <button class="btn btn-ghost" @click="streakCfg.show = false">Zrušit</button>
@@ -188,15 +183,9 @@
               <tr v-for="task in allTasks" :key="task.id" :class="{ inactive: !task.active }">
                 <td><strong>{{ task.title }}</strong></td>
                 <td>{{ task.reward_czk }} CZK</td>
+                <td><span class="limit-badge">{{ task.daily_limit === 0 ? '∞' : task.daily_limit + '× / den' }}</span></td>
                 <td>
-                  <span class="limit-badge">
-                    {{ task.daily_limit === 0 ? '∞' : task.daily_limit + '× / den' }}
-                  </span>
-                </td>
-                <td>
-                  <span class="limit-badge limit-badge-week" v-if="task.weekly_limit > 0">
-                    {{ task.weekly_limit }}× / týden
-                  </span>
+                  <span class="limit-badge limit-badge-week" v-if="task.weekly_limit > 0">{{ task.weekly_limit }}× / týden</span>
                   <span class="muted" v-else>–</span>
                 </td>
                 <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
@@ -214,37 +203,24 @@
       <div v-if="taskForm.show" class="overlay" @click.self="taskForm.show = false">
         <div class="modal">
           <h3>{{ taskForm.id ? 'Upravit úkol' : 'Přidat úkol' }}</h3>
-
           <label class="form-label">Název úkolu</label>
           <input v-model="taskForm.title" class="form-input" placeholder="např. Mytí nádobí" />
-
           <label class="form-label">Odměna (CZK)</label>
           <input v-model.number="taskForm.reward_czk" type="number" min="0.5" step="0.5" class="form-input" placeholder="5" />
-
           <label class="form-label">Denní limit splnění</label>
           <div class="limit-options">
             <button v-for="opt in dailyLimitOptions" :key="opt.value"
               class="btn btn-sm" :class="taskForm.daily_limit === opt.value ? 'btn-primary' : 'btn-ghost'"
-              @click="taskForm.daily_limit = opt.value">
-              {{ opt.label }}
-            </button>
+              @click="taskForm.daily_limit = opt.value">{{ opt.label }}</button>
           </div>
-          <p class="field-hint">
-            {{ taskForm.daily_limit === 0 ? 'Dítě může splnit úkol libovolněkrát za den.' : `Dítě může splnit úkol max. ${taskForm.daily_limit}× za den.` }}
-          </p>
-
+          <p class="field-hint">{{ taskForm.daily_limit === 0 ? 'Dítě může splnit úkol libovolněkrát za den.' : `Dítě může splnit úkol max. ${taskForm.daily_limit}× za den.` }}</p>
           <label class="form-label" style="margin-top: 0.75rem">Týdenní limit splnění</label>
           <div class="limit-options">
             <button v-for="opt in weeklyLimitOptions" :key="opt.value"
               class="btn btn-sm" :class="taskForm.weekly_limit === opt.value ? 'btn-primary' : 'btn-ghost'"
-              @click="taskForm.weekly_limit = opt.value">
-              {{ opt.label }}
-            </button>
+              @click="taskForm.weekly_limit = opt.value">{{ opt.label }}</button>
           </div>
-          <p class="field-hint">
-            {{ taskForm.weekly_limit === 0 ? 'Týdenní limit není nastaven.' : `Dítě může splnit úkol max. ${taskForm.weekly_limit}× za týden.` }}
-          </p>
-
+          <p class="field-hint">{{ taskForm.weekly_limit === 0 ? 'Týdenní limit není nastaven.' : `Dítě může splnit úkol max. ${taskForm.weekly_limit}× za týden.` }}</p>
           <div v-if="taskForm.id" style="margin-top: 0.5rem">
             <label class="form-label">Stav</label>
             <div class="radio-group">
@@ -256,7 +232,6 @@
               </label>
             </div>
           </div>
-
           <p v-if="taskForm.error" class="error-msg">{{ taskForm.error }}</p>
           <div class="modal-actions">
             <button class="btn btn-ghost" @click="taskForm.show = false">Zrušit</button>
@@ -335,10 +310,8 @@
                 <td><span class="method-badge" :class="p.payout_method">{{ p.payout_method === 'ln_address' ? '⚡ LN' : '📱 QR' }}</span></td>
                 <td><span :class="'badge badge-' + p.status">{{ statusLabel(p.status) }}</span></td>
                 <td class="actions">
-                  <button v-if="p.payout_method === 'ln_address'"
-                    class="btn btn-ghost btn-sm" @click="checkStatus(p)" :disabled="checking[p.id]">↻</button>
-                  <button v-if="p.payout_method === 'voucher'"
-                    class="btn btn-ghost btn-sm" @click="showVoucherQr(p)" :disabled="loadingQr[p.id]">{{ loadingQr[p.id] ? '…' : 'QR' }}</button>
+                  <button v-if="p.payout_method === 'ln_address'" class="btn btn-ghost btn-sm" @click="checkStatus(p)" :disabled="checking[p.id]">↻</button>
+                  <button v-if="p.payout_method === 'voucher'" class="btn btn-ghost btn-sm" @click="showVoucherQr(p)" :disabled="loadingQr[p.id]">{{ loadingQr[p.id] ? '…' : 'QR' }}</button>
                 </td>
               </tr>
             </tbody>
@@ -346,7 +319,6 @@
         </div>
       </div>
 
-      <!-- PIN modal -->
       <PinModal v-if="modal.show" :title="modal.title" :message="modal.message"
         ref="pinModalRef" @confirm="onPinConfirm" @cancel="modal.show = false" />
 
@@ -384,32 +356,25 @@ const loginPin     = ref('')
 const loginError   = ref('')
 const loginLoading = ref(false)
 
-// ── Auto-logout při nečinnosti (1 minuta) ─────────────────────
 const IDLE_MS = 60_000
 let idleTimer = null
 
 function resetIdleTimer() {
   clearTimeout(idleTimer)
   idleTimer = setTimeout(() => {
-    if (mode.value === 'app') {
-      logout()
-      showToast('Automaticky odhlášen z důvodu nečinnosti', 'warn')
-    }
+    if (mode.value === 'app') { logout(); showToast('Automaticky odhlášen z důvodu nečinnosti', 'warn') }
   }, IDLE_MS)
 }
-
 function startIdleWatch() {
-  ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click']
+  ['mousemove','mousedown','keydown','touchstart','scroll','click']
     .forEach(e => window.addEventListener(e, resetIdleTimer, { passive: true }))
   resetIdleTimer()
 }
-
 function stopIdleWatch() {
   clearTimeout(idleTimer)
-  ;['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click']
+  ;['mousemove','mousedown','keydown','touchstart','scroll','click']
     .forEach(e => window.removeEventListener(e, resetIdleTimer))
 }
-
 onUnmounted(() => stopIdleWatch())
 
 onMounted(async () => {
@@ -420,7 +385,7 @@ onMounted(async () => {
     })
     const data = await r.json()
     if (data.detail?.includes('není nastaven')) mode.value = 'setup'
-  } catch (e) {}
+  } catch {}
 })
 
 async function doSetup() {
@@ -430,7 +395,6 @@ async function doSetup() {
   catch (e) { loginError.value = e.message }
   finally { loginLoading.value = false }
 }
-
 async function doLogin() {
   if (!loginPin.value) return
   loginLoading.value = true; loginError.value = ''
@@ -445,7 +409,6 @@ async function doLogin() {
     else loginError.value = e.message || 'Chybný PIN'
   } finally { loginLoading.value = false }
 }
-
 function logout() {
   stopIdleWatch()
   window.__parentToken = null; mode.value = 'login'
@@ -453,7 +416,6 @@ function logout() {
   Object.keys(balances).forEach(k => delete balances[k])
 }
 
-// ── Data ──────────────────────────────────────────────────────────────────────
 const pending       = ref([])
 const children      = ref([])
 const allTasks      = ref([])
@@ -473,23 +435,8 @@ const deleteModal   = reactive({ show: false, child: null, deleting: false, erro
 const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, active: true, error: '', saving: false })
 const streakCfg     = reactive({ show: false, childId: null, childName: '', loading: false, saving: false, milestones: [], multipliers: [], error: '' })
 
-const dailyLimitOptions = [
-  { value: 1, label: '1× za den' },
-  { value: 2, label: '2× za den' },
-  { value: 3, label: '3× za den' },
-  { value: 5, label: '5× za den' },
-  { value: 0, label: '∞ neomezeno' },
-]
-
-const weeklyLimitOptions = [
-  { value: 0, label: '– žádný' },
-  { value: 1, label: '1× týdně' },
-  { value: 2, label: '2× týdně' },
-  { value: 3, label: '3× týdně' },
-  { value: 5, label: '5× týdně' },
-  { value: 7, label: '7× týdně' },
-]
-
+const dailyLimitOptions  = [{ value:1,label:'1× za den'},{value:2,label:'2× za den'},{value:3,label:'3× za den'},{value:5,label:'5× za den'},{value:0,label:'∞ neomezeno'}]
+const weeklyLimitOptions = [{value:0,label:'– žádný'},{value:1,label:'1× týdně'},{value:2,label:'2× týdně'},{value:3,label:'3× týdně'},{value:5,label:'5× týdně'},{value:7,label:'7× týdně'}]
 const activeChildren = computed(() => children.value.filter(c => c.active))
 
 async function loadAll() {
@@ -505,68 +452,44 @@ async function loadAll() {
     getBalance(child.id).then(b => { balances[child.id] = b }).catch(() => {})
   }
 }
-
 async function loadPayoutHistory(child) {
   selectedChild.value = child
   payoutHistory.value = await getPayoutHistory(child.id).catch(() => [])
 }
 
-// ── Streak konfigurace ────────────────────────────────────────────────────────
 async function openStreakConfig(child) {
-  streakCfg.childId = child.id
-  streakCfg.childName = child.name
-  streakCfg.loading = true
-  streakCfg.error = ''
-  streakCfg.show = true
+  streakCfg.childId = child.id; streakCfg.childName = child.name
+  streakCfg.loading = true; streakCfg.error = ''; streakCfg.show = true
   try {
     const cfg = await getStreakConfig(child.id)
     streakCfg.milestones  = cfg.milestones.map(m => ({ days: m.days, base_sats: m.base_sats }))
     streakCfg.multipliers = cfg.multipliers.map(m => ({ min_avg: m.min_avg, factor: m.factor }))
-  } catch (e) {
-    streakCfg.error = e.message
-  } finally {
-    streakCfg.loading = false
-  }
+  } catch (e) { streakCfg.error = e.message }
+  finally { streakCfg.loading = false }
 }
-
 async function saveStreakCfg() {
   streakCfg.saving = true; streakCfg.error = ''
   try {
-    await saveStreakConfig(streakCfg.childId, {
-      milestones:  streakCfg.milestones,
-      multipliers: streakCfg.multipliers
-    })
-    showToast('Streak config uložen ✓', 'ok')
-    streakCfg.show = false
-  } catch (e) {
-    streakCfg.error = e.message
-  } finally {
-    streakCfg.saving = false
-  }
+    await saveStreakConfig(streakCfg.childId, { milestones: streakCfg.milestones, multipliers: streakCfg.multipliers })
+    showToast('Streak config uložen ✓', 'ok'); streakCfg.show = false
+  } catch (e) { streakCfg.error = e.message }
+  finally { streakCfg.saving = false }
 }
 
-// ── Správa dětí ──────────────────────────────────────────────────────────────
 function isValidLnAddress(addr) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr) }
-
 function openChildForm(child) {
   if (child) {
-    childForm.id            = child.id
-    childForm.name          = child.name
+    childForm.id = child.id; childForm.name = child.name
     childForm.payout_method = child.payout_method === 'voucher' ? 'voucher' : 'ln_address'
-    childForm.ln_address    = (child.ln_address && child.ln_address !== 'string') ? child.ln_address : ''
+    childForm.ln_address = (child.ln_address && child.ln_address !== 'string') ? child.ln_address : ''
   } else {
     childForm.id = null; childForm.name = ''; childForm.payout_method = 'ln_address'; childForm.ln_address = ''
   }
   childForm.error = ''; childForm.saving = false; childForm.show = true
 }
-
 async function saveChild() {
   childForm.error = ''; childForm.saving = true
-  const payload = {
-    name:          childForm.name.trim(),
-    payout_method: childForm.payout_method,
-    ln_address:    childForm.payout_method === 'ln_address' ? childForm.ln_address.trim() : null
-  }
+  const payload = { name: childForm.name.trim(), payout_method: childForm.payout_method, ln_address: childForm.payout_method === 'ln_address' ? childForm.ln_address.trim() : null }
   try {
     if (childForm.id) { await updateChild(childForm.id, payload); showToast('Uloženo ✓', 'ok') }
     else              { await createChild(payload); showToast('Dítě přidáno ✓', 'ok') }
@@ -575,51 +498,27 @@ async function saveChild() {
   } catch (e) { childForm.error = e.message }
   finally { childForm.saving = false }
 }
-
 async function deactivate(child) {
   if (!confirm(`Opravdu deaktivovat ${child.name}?`)) return
   try { await deactivateChild(child.id); showToast(`${child.name} deaktivován`, 'warn'); await loadAll() }
   catch (e) { showToast(e.message, 'err') }
 }
-
-function confirmDelete(child) {
-  deleteModal.child = child; deleteModal.error = ''; deleteModal.deleting = false; deleteModal.show = true
-}
-
+function confirmDelete(child) { deleteModal.child = child; deleteModal.error = ''; deleteModal.deleting = false; deleteModal.show = true }
 async function doDelete() {
   deleteModal.deleting = true; deleteModal.error = ''
-  try {
-    await deleteChild(deleteModal.child.id)
-    showToast(`${deleteModal.child.name} smazán`, 'warn')
-    deleteModal.show = false; await loadAll()
-  } catch (e) { deleteModal.error = e.message }
+  try { await deleteChild(deleteModal.child.id); showToast(`${deleteModal.child.name} smazán`, 'warn'); deleteModal.show = false; await loadAll() }
+  catch (e) { deleteModal.error = e.message }
   finally { deleteModal.deleting = false }
 }
 
-// ── Správa úkolů ──────────────────────────────────────────────────────────────
 function openTaskForm(task) {
-  if (task) {
-    taskForm.id           = task.id
-    taskForm.title        = task.title
-    taskForm.reward_czk   = task.reward_czk
-    taskForm.daily_limit  = task.daily_limit ?? 1
-    taskForm.weekly_limit = task.weekly_limit ?? 0
-    taskForm.active       = task.active
-  } else {
-    taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5; taskForm.daily_limit = 1; taskForm.weekly_limit = 0; taskForm.active = true
-  }
+  if (task) { taskForm.id = task.id; taskForm.title = task.title; taskForm.reward_czk = task.reward_czk; taskForm.daily_limit = task.daily_limit ?? 1; taskForm.weekly_limit = task.weekly_limit ?? 0; taskForm.active = task.active }
+  else { taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5; taskForm.daily_limit = 1; taskForm.weekly_limit = 0; taskForm.active = true }
   taskForm.error = ''; taskForm.saving = false; taskForm.show = true
 }
-
 async function saveTask() {
   taskForm.error = ''; taskForm.saving = true
-  const payload = {
-    title:        taskForm.title.trim(),
-    reward_czk:   taskForm.reward_czk,
-    daily_limit:  taskForm.daily_limit,
-    weekly_limit: taskForm.weekly_limit,
-    ...(taskForm.id ? { active: taskForm.active } : {})
-  }
+  const payload = { title: taskForm.title.trim(), reward_czk: taskForm.reward_czk, daily_limit: taskForm.daily_limit, weekly_limit: taskForm.weekly_limit, ...(taskForm.id ? { active: taskForm.active } : {}) }
   try {
     if (taskForm.id) { await updateTask(taskForm.id, payload); showToast('Úkol upraven ✓', 'ok') }
     else             { await createTask(payload); showToast('Úkol přidán ✓', 'ok') }
@@ -627,46 +526,29 @@ async function saveTask() {
   } catch (e) { taskForm.error = e.message }
   finally { taskForm.saving = false }
 }
-
 async function removeTask(task) {
   if (!confirm(`Smazat úkol "${task.title}"?`)) return
-  try {
-    const res = await deleteTask(task.id)
-    const msg = typeof res === 'object' ? res.detail : res
-    showToast(msg || 'Smazáno', 'warn')
-    await loadAll()
-  } catch (e) { showToast(e.message, 'err') }
+  try { const res = await deleteTask(task.id); showToast(typeof res === 'object' ? res.detail : res || 'Smazáno', 'warn'); await loadAll() }
+  catch (e) { showToast(e.message, 'err') }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
 function childName(id) { return children.value.find(c => c.id === id)?.name || `#${id}` }
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–' }
 function fmtDateTime(dt) {
   if (!dt) return '–'
   const d = new Date(dt)
-  return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' })
-    + ' ' + d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleDateString('cs-CZ', { day:'2-digit', month:'2-digit', year:'numeric' }) + ' ' + d.toLocaleTimeString('cs-CZ', { hour:'2-digit', minute:'2-digit' })
 }
-function statusLabel(s) { return { open: 'Otevřeno', paid: 'Zaplaceno', failed: 'Chyba' }[s] || s }
+function statusLabel(s) { return { open:'Otevřeno', paid:'Zaplaceno', failed:'Chyba' }[s] || s }
 
-async function approve(c) {
-  try { await approveCompletion(c.id); showToast('Schváleno ✓', 'ok'); await loadAll() }
-  catch (e) { showToast(e.message, 'err') }
-}
-async function reject(c) {
-  try { await rejectCompletion(c.id); showToast('Zamítnuto', 'warn'); await loadAll() }
-  catch (e) { showToast(e.message, 'err') }
-}
+async function approve(c) { try { await approveCompletion(c.id); showToast('Schváleno ✓', 'ok'); await loadAll() } catch (e) { showToast(e.message, 'err') } }
+async function reject(c)  { try { await rejectCompletion(c.id);  showToast('Zamítnuto', 'warn'); await loadAll() } catch (e) { showToast(e.message, 'err') } }
 
 function startPay(child) {
   const bal  = balances[child.id]
-  const dest = (child.payout_method === 'ln_address' && child.ln_address && child.ln_address !== 'string')
-    ? `Lightning adresu ${child.ln_address}` : 'LNURL-withdraw voucher (QR kód)'
-  modal.value = { show: true, action: 'pay', target: child,
-    title: `Výplata – ${child.name}`,
-    message: `Odeslat ${bal.total_sats} sats (${bal.total_czk} CZK) na ${dest}?` }
+  const dest = (child.payout_method === 'ln_address' && child.ln_address && child.ln_address !== 'string') ? `Lightning adresu ${child.ln_address}` : 'LNURL-withdraw voucher (QR kód)'
+  modal.value = { show: true, action: 'pay', target: child, title: `Výplata – ${child.name}`, message: `Odeslat ${bal.total_sats} sats (${bal.total_czk} CZK) na ${dest}?` }
 }
-
 async function onPinConfirm(pin) {
   const { action, target } = modal.value
   try {
@@ -680,35 +562,23 @@ async function onPinConfirm(pin) {
       await loadPayoutHistory(target)
     }
     modal.value.show = false; await loadAll()
-  } catch (e) {
-    paying[modal.value.target?.id] = false
-    pinModalRef.value?.setError(e.message)
-  }
+  } catch (e) { paying[modal.value.target?.id] = false; pinModalRef.value?.setError(e.message) }
 }
-
 async function checkStatus(payout) {
   checking[payout.id] = true
-  try {
-    const res = await getPayoutStatus(payout.id)
-    if (res.lnbits_confirmed === true) showToast('✓ LNbits potvrzuje platbu', 'ok')
-    else if (res.lnbits_confirmed === false) showToast('⚠️ Nezaplaceno', 'warn')
-    else showToast('LNbits nedostupné', 'warn')
-  } catch (e) { showToast(e.message, 'err') }
+  try { const res = await getPayoutStatus(payout.id); if (res.lnbits_confirmed === true) showToast('✓ LNbits potvrzuje platbu','ok'); else if (res.lnbits_confirmed === false) showToast('⚠️ Nezaplaceno','warn'); else showToast('LNbits nedostupné','warn') }
+  catch (e) { showToast(e.message,'err') }
   finally { checking[payout.id] = false }
 }
-
 async function showVoucherQr(payout) {
   loadingQr[payout.id] = true
-  try { await _fetchAndShowQr(payout.id) }
-  catch (e) { showToast(e.message, 'err') }
+  try { await _fetchAndShowQr(payout.id) } catch (e) { showToast(e.message,'err') }
   finally { loadingQr[payout.id] = false }
 }
-
 async function _fetchAndShowQr(payoutId) {
   const data = await getVoucherQr(payoutId)
   qrModal.value = { show: true, qr: data.qr_png_base64, lnurl: data.lnurl }
 }
-
 function showToast(msg, type = 'ok') {
   toast.value = { show: true, msg, type }
   setTimeout(() => { toast.value.show = false }, 3000)
@@ -719,84 +589,161 @@ function showToast(msg, type = 'ok') {
 .login-card { max-width: 400px; margin: 3rem auto; text-align: center; }
 .login-card h2 { margin-bottom: 0.5rem; }
 .pin-form { display: flex; gap: 0.75rem; margin-top: 1.25rem; justify-content: center; }
-.pin-input { padding: 0.5rem 1rem; border: 2px solid #ddd; border-radius: 8px; font-size: 1.1rem; width: 140px; text-align: center; letter-spacing: 0.2em; }
-.pin-input:focus { outline: none; border-color: #e94560; }
-.error-msg { color: #e94560; margin-top: 0.5rem; font-size: 0.9rem; }
-.warning-text { color: #b07a00; font-weight: 600; }
-.rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+.pin-input {
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--input-border);
+  border-radius: 8px;
+  font-size: 1.1rem;
+  width: 140px;
+  text-align: center;
+  letter-spacing: 0.2em;
+  background: var(--input-bg);
+  color: var(--text);
+}
+.pin-input:focus { outline: none; border-color: var(--accent); }
+.error-msg { color: var(--accent); margin-top: 0.5rem; font-size: 0.9rem; }
+.warning-text { color: var(--warn-text); font-weight: 600; }
+
+.rate-card {
+  background: var(--navy);
+  color: var(--navy-text);
+  font-size: 0.9rem;
+  padding: 0.7rem 1.5rem;
+  border-radius: 12px;
+  margin-bottom: 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid var(--border);
+}
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.rate-sep { color: #555; }
+.rate-sep { color: var(--text-faint); }
 .logout-btn { font-size: 0.8rem; padding: 0.25rem 0.75rem; }
+
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .section-header h2 { margin: 0; }
-.muted { color: #888; font-style: italic; }
-.empty { color: #888; font-style: italic; padding: 1rem 0; }
+.muted  { color: var(--text-muted); font-style: italic; }
+.empty  { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
 .inactive td { opacity: 0.45; }
-.ln-addr { font-size: 0.85rem; color: #016e5b; font-weight: 500; }
-.addr { font-size: 0.8rem; color: #666; }
-.voucher-label { color: #b07a00; }
-.table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
+.ln-addr { font-size: 0.85rem; color: var(--ln-color); font-weight: 500; }
+.addr { font-size: 0.8rem; color: var(--text-muted); }
+.voucher-label { color: var(--warn-text); }
+
+.table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid var(--scroll-border); }
 .table-scroll-sm { max-height: 240px; }
-.table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
+.table-scroll thead th { position: sticky; top: 0; background: var(--table-head-bg); z-index: 1; box-shadow: var(--sticky-shadow); }
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-.table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
-.table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
+.table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-strong); color: var(--text-muted); }
+.table td { padding: 0.5rem; border-bottom: 1px solid var(--table-row-sep); vertical-align: middle; color: var(--text); }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.submitted-date { font-size: 0.85rem; color: #555; white-space: nowrap; }
-.child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid #f0f0f0; }
+.submitted-date { font-size: 0.85rem; color: var(--text-muted); white-space: nowrap; }
+
+.child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
 .child-payout-row:last-child { border-bottom: none; }
 .child-info { display: flex; flex-direction: column; gap: 0.2rem; }
 .child-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
-.modal { background: #fff; border-radius: 16px; padding: 2rem; width: 90%; max-width: 440px; display: flex; flex-direction: column; gap: 0.75rem; max-height: 90vh; overflow-y: auto; }
-.modal-wide { max-width: 560px; }
-.modal-danger { border: 2px solid #e74c3c; }
-.modal-danger h3 { color: #e74c3c; }
-.form-label { font-size: 0.85rem; font-weight: 600; color: #444; margin-bottom: 0; }
-.form-input { padding: 0.5rem 0.75rem; border: 2px solid #ddd; border-radius: 8px; font-size: 1rem; width: 100%; }
-.form-input:focus { outline: none; border-color: #e94560; }
-.form-input.input-error { border-color: #e74c3c; }
+
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.modal {
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 16px;
+  padding: 2rem;
+  width: 90%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 90vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+.modal-wide   { max-width: 560px; }
+.modal-danger { border: 2px solid var(--danger-text); }
+.modal-danger h3 { color: var(--danger-text); }
+
+.form-label { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0; }
+.form-input {
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--input-border);
+  border-radius: 8px;
+  font-size: 1rem;
+  width: 100%;
+  background: var(--input-bg);
+  color: var(--text);
+}
+.form-input:focus { outline: none; border-color: var(--accent); }
+.form-input.input-error { border-color: var(--danger-text); }
+
 .radio-group { display: flex; flex-direction: column; gap: 0.4rem; }
-.radio-option { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.9rem; border: 2px solid #eee; border-radius: 8px; cursor: pointer; font-size: 0.95rem; transition: border-color .15s; }
-.radio-option.active { border-color: #e94560; background: #fff5f7; }
-.radio-option input[type=radio] { accent-color: #e94560; }
-.field-hint { font-size: 0.8rem; color: #888; margin: 0; }
-.field-hint.error { color: #e74c3c; }
-.field-hint code { background: #f0f0f0; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.8rem; }
+.radio-option {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.95rem;
+  transition: border-color .15s;
+  color: var(--text);
+}
+.radio-option.active { border-color: var(--accent); background: var(--accent-bg); }
+.radio-option input[type=radio] { accent-color: var(--accent); }
+
+.field-hint { font-size: 0.8rem; color: var(--text-muted); margin: 0; }
+.field-hint.error { color: var(--danger-text); }
+.field-hint code { background: var(--surface-2); padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.8rem; color: var(--text); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+
 .limit-options { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.limit-badge { font-size: 0.8rem; padding: 0.15rem 0.6rem; border-radius: 9999px; background: #e8f4fd; color: #1a6a9a; font-weight: 500; }
-.limit-badge-week { background: #f0ebff; color: #5c35a0; }
-/* Streak config rows */
+.limit-badge { font-size: 0.8rem; padding: 0.15rem 0.6rem; border-radius: 9999px; background: var(--limit-day-bg); color: var(--limit-day-txt); font-weight: 500; }
+.limit-badge-week { background: var(--limit-wk-bg); color: var(--limit-wk-txt); }
+
 .streak-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
 .streak-row-edit { display: flex; align-items: center; gap: 0.5rem; }
 .streak-inp { flex: 1; min-width: 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; }
-.streak-arrow { color: #888; flex-shrink: 0; }
-/* Buttons */
-.btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; }
+.streak-arrow { color: var(--text-muted); flex-shrink: 0; }
+
+.btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; transition: opacity 0.15s; }
 .btn-sm { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
-.btn-primary { background: #e94560; color: #fff; }
+.btn-primary { background: var(--accent); color: #fff; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-success { background: #2ecc71; color: #fff; }
-.btn-danger { background: #e74c3c; color: #fff; }
+.btn-danger  { background: #e74c3c; color: #fff; }
 .btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-warning { background: #f39c12; color: #fff; }
-.btn-ghost { background: #f0f0f0; color: #333; }
+.btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--border); }
+
 .badge { padding: 0.2rem 0.6rem; border-radius: 9999px; font-size: 0.8rem; }
-.badge-paid { background: #d4edda; color: #155724; }
-.badge-open { background: #fff3cd; color: #856404; }
-.badge-failed { background: #f8d7da; color: #721c24; }
-.method-badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 6px; background: #f0f0f0; }
-.method-badge.voucher { background: #fff3cd; color: #856404; }
-.method-badge.ln_address { background: #d4edda; color: #155724; }
-.qr-modal { background: #fff; border-radius: 16px; padding: 2rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; max-width: 320px; width: 90%; }
-.qr-modal h3 { margin: 0; font-size: 1.2rem; }
-.qr-hint { font-size: 0.85rem; color: #666; text-align: center; margin: 0; }
-.qr-img { border-radius: 8px; border: 1px solid #eee; }
-.lnurl-str { font-size: 0.65rem; color: #aaa; word-break: break-all; text-align: center; max-width: 280px; }
+.badge-paid   { background: var(--success-bg); color: var(--success-text); }
+.badge-open   { background: var(--warn-bg);    color: var(--warn-text); }
+.badge-failed { background: var(--danger-bg);  color: var(--danger-text); }
+.method-badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 6px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+.method-badge.voucher    { background: var(--warn-bg);    color: var(--warn-text); }
+.method-badge.ln_address { background: var(--success-bg); color: var(--success-text); }
+
+.qr-modal {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  max-width: 320px;
+  width: 90%;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+.qr-modal h3  { margin: 0; font-size: 1.2rem; color: var(--text); }
+.qr-hint      { font-size: 0.85rem; color: var(--text-muted); text-align: center; margin: 0; }
+.qr-img       { border-radius: 8px; border: 1px solid var(--border); }
+.lnurl-str    { font-size: 0.65rem; color: var(--text-faint); word-break: break-all; text-align: center; max-width: 280px; }
+
 .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); padding: 0.6rem 1.4rem; border-radius: 9999px; font-size: 0.9rem; font-weight: 500; z-index: 200; animation: fadein .2s ease; }
-.toast-ok { background: #d4edda; color: #155724; }
-.toast-warn { background: #fff3cd; color: #856404; }
-.toast-err { background: #f8d7da; color: #721c24; }
+.toast-ok   { background: var(--success-bg); color: var(--success-text); }
+.toast-warn { background: var(--warn-bg);    color: var(--warn-text); }
+.toast-err  { background: var(--danger-bg);  color: var(--danger-text); }
 @keyframes fadein { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 </style>

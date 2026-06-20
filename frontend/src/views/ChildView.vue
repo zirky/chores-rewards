@@ -25,9 +25,7 @@
           {{ simLoading ? 'Probíhá…' : 'Spustit simulaci' }}
         </button>
       </div>
-
       <div v-if="simError" class="sim-error">❌ {{ simError }}</div>
-
       <div v-if="simResult" class="sim-result">
         <div class="sim-meta">
           <span class="sim-badge">✅ OK</span>
@@ -61,7 +59,6 @@
           </table>
         </div>
       </div>
-
       <div v-else-if="!simLoading" class="sim-hint">Klikni na tlačítko a otestuj výpočet streak bonusů.</div>
     </div>
 
@@ -130,10 +127,9 @@ const loading        = ref(true)
 const historyLoading = ref(false)
 const rate           = ref(null)
 const streakRef      = ref(null)
-
-const simLoading = ref(false)
-const simResult  = ref(null)
-const simError   = ref(null)
+const simLoading     = ref(false)
+const simResult      = ref(null)
+const simError       = ref(null)
 
 onMounted(async () => {
   await Promise.all([loadTasks(), loadHistory(), loadRate()])
@@ -162,7 +158,6 @@ async function runSimulation() {
       throw new Error(err.detail || `HTTP ${res.status}`)
     }
     simResult.value = await res.json()
-    // Reload streak widget after simulation
     if (streakRef.value?.reload) streakRef.value.reload()
   } catch (e) {
     simError.value = e.message
@@ -173,7 +168,6 @@ async function runSimulation() {
 
 async function onSubmitted() {
   await loadHistory()
-  // Reload streak widget after task submitted
   if (streakRef.value?.reload) streakRef.value.reload()
 }
 
@@ -188,22 +182,34 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 
 <style scoped>
 .child-header h2   { font-size: 1.6rem; margin-bottom: 0.25rem; }
-.child-header .subtitle { color: #888; font-size: 0.95rem; }
-.muted { color: #888; font-style: italic; padding: 1rem 0; }
-.empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: #888; }
+.child-header .subtitle { color: var(--text-muted); font-size: 0.95rem; }
+.muted { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--text-muted); }
 .empty-icon  { font-size: 2.5rem; }
-.rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; align-items: center; }
+
+.rate-card {
+  background: var(--navy);
+  color: var(--navy-text);
+  font-size: 0.9rem;
+  padding: 0.7rem 1.5rem;
+  border-radius: 12px;
+  margin-bottom: 1.5rem;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+}
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.rate-sep { color: #555; }
-/* sim */
+.rate-sep { color: var(--text-faint); }
+
+/* sim — záměrně zůstává dark-style jako vývojářský panel */
 .sim-card { border: 2px dashed #2a2a4a; background: #0f0f1e; color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
 .sim-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-.sim-header h2 { margin: 0; font-size: 1.1rem; }
-.btn-sim { padding: 0.4rem 1.1rem; border-radius: 9999px; background: #e94560; color: #fff; font-weight: 700; font-size: 0.85rem; border: none; cursor: pointer; transition: background .15s; }
-.btn-sim:hover:not(:disabled) { background: #c73652; }
+.sim-header h2 { margin: 0; font-size: 1.1rem; color: #e0e0e0; }
+.btn-sim { padding: 0.4rem 1.1rem; border-radius: 9999px; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.85rem; border: none; cursor: pointer; transition: background .15s; }
+.btn-sim:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-sim:disabled { opacity: 0.5; cursor: not-allowed; }
-.sim-hint { color: #666; font-size: 0.9rem; font-style: italic; }
-.sim-error { color: #e94560; font-size: 0.9rem; margin-bottom: 0.5rem; }
+.sim-hint  { color: #666; font-size: 0.9rem; font-style: italic; }
+.sim-error { color: var(--accent); font-size: 0.9rem; margin-bottom: 0.5rem; }
 .sim-result { display: flex; flex-direction: column; gap: 1rem; }
 .sim-meta { display: flex; align-items: center; gap: 1rem; font-size: 0.9rem; color: #bbb; flex-wrap: wrap; }
 .sim-badge { background: #1a3a1a; color: #4caf50; padding: 0.15rem 0.6rem; border-radius: 9999px; font-size: 0.8rem; font-weight: 700; }
@@ -216,22 +222,43 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .badge-open   { background: #3a2a00; color: #f9a825; padding: 0.1rem 0.5rem; border-radius: 9999px; font-size: 0.78rem; }
 .sats { color: #f9a825; }
 .sim-empty { color: #666; font-size: 0.88rem; font-style: italic; }
-.table-scroll { max-height: 320px; overflow-y: auto; border-radius: 8px; border: 1px solid #f0f0f0; }
-.table-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; box-shadow: 0 1px 0 #eee; }
+
+.table-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid var(--scroll-border);
+}
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--table-head-bg);
+  z-index: 1;
+  box-shadow: var(--sticky-shadow);
+}
 .table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-.table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
-.table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; }
+.table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-strong); color: var(--text-muted); }
+.table td { padding: 0.5rem; border-bottom: 1px solid var(--table-row-sep); color: var(--text); }
+
 .stats .stat-row { display: flex; gap: 1.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
 .stat { display: flex; flex-direction: column; gap: 0.15rem; min-width: 100px; }
-.stat-value  { font-size: 1.8rem; font-weight: 700; color: #e94560; }
-.stat-value.settled { color: #0d6efd; }
-.stat-label  { font-size: 0.78rem; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-value  { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
+.stat-value.settled { color: var(--info-text); }
+.stat-label  { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+
 .skeleton-list { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0; }
-.skeleton-row  { height: 2.5rem; border-radius: 8px; background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+.skeleton-row  {
+  height: 2.5rem;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--skeleton-a) 25%, var(--skeleton-b) 50%, var(--skeleton-a) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
 .badge { padding: 0.2rem 0.6rem; border-radius: 9999px; font-size: 0.8rem; font-weight: 600; }
-.badge-submitted { background: #fff3cd; color: #856404; }
-.badge-approved  { background: #d4edda; color: #155724; }
-.badge-rejected  { background: #f8d7da; color: #721c24; }
-.badge-settled   { background: #cce5ff; color: #004085; }
+.badge-submitted { background: var(--warn-bg);    color: var(--warn-text); }
+.badge-approved  { background: var(--success-bg); color: var(--success-text); }
+.badge-rejected  { background: var(--danger-bg);  color: var(--danger-text); }
+.badge-settled   { background: var(--info-bg);    color: var(--info-text); }
 </style>
