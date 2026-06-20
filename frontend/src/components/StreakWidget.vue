@@ -86,8 +86,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { getStreakStatus } from '../api.js'
+import { onMounted, onUnmounted } from 'vue'
+import { useStreak } from '../composables/useStreak.js'
 
 const props = defineProps({
   childId: { type: Number, required: true },
@@ -95,77 +95,28 @@ const props = defineProps({
 })
 
 defineEmits(['toggle-theme'])
+
+const {
+  streak, rank, nextMilestone, bonusPreview, daysData,
+  todayDone, todayPending, progressPct,
+  streakLabel, nextRankLabel,
+  barHeight, isToday, dayName,
+  load, reload, startAutoRefresh, stopAutoRefresh,
+} = useStreak(props.childId, { demo: props.demo })
+
 defineExpose({ reload })
 
-const streak        = ref(0)
-const rank          = ref({ icon: '💤', label: 'Žádný streak' })
-const nextMilestone = ref(null)
-const bonusPreview  = ref(0)
-const daysData      = ref([])
-
-const todayStr = new Date().toISOString().slice(0, 10)
-
-async function reload() {
-  try {
-    const data = await getStreakStatus(props.childId, props.demo)
-    streak.value        = data.current_streak
-    rank.value          = data.rank
-    nextMilestone.value = data.next_milestone
-    bonusPreview.value  = data.bonus_preview || 0
-    daysData.value      = data.days_data || []
-  } catch {}
-}
-
-onMounted(reload)
-
-// Today's stats from days_data
-const todayData = computed(() => daysData.value.find(d => d.date === todayStr) || { count: 0, pending: 0 })
-const todayDone    = computed(() => todayData.value.count || 0)
-const todayPending = computed(() => todayData.value.pending || 0)
-
-const progressPct = computed(() => {
-  if (!nextMilestone.value) return 100
-  return Math.min(Math.round((streak.value / nextMilestone.value.days) * 100), 100)
-})
-
-const streakLabel = computed(() => {
-  const s = streak.value
-  if (s === 1) return 'den v řadě'
-  if (s >= 2 && s <= 4) return 'dny v řadě'
-  return 'dní v řadě'
-})
-
-// Sekvence ranků synchronizovaná s backendem
-const RANK_SEQUENCE = ['Začátečník', 'Pilný', 'Zapálený', 'Cimrman', 'Chuck Norris']
-const nextRankLabel = computed(() => {
-  const idx = RANK_SEQUENCE.indexOf(rank.value.label)
-  return idx >= 0 && idx < RANK_SEQUENCE.length - 1 ? RANK_SEQUENCE[idx + 1] : null
-})
-
-const maxCount = computed(() => {
-  const all = daysData.value.map(d => (d.count || 0) + (d.pending || 0))
-  return Math.max(...all, 1)
-})
-
-function barHeight(count) {
-  return Math.max(8, Math.round((count / maxCount.value) * 52))
-}
-
-function isToday(dateStr) { return dateStr === todayStr }
-
-const DAY_NAMES = ['Ne', 'Po', 'Út', 'St', 'Čt', 'Pá', 'So']
-function dayName(dateStr) {
-  return DAY_NAMES[new Date(dateStr + 'T12:00:00').getDay()]
-}
+onMounted(() => { load(); startAutoRefresh() })
+onUnmounted(stopAutoRefresh)
 </script>
 
 <style scoped>
 .streak-card {
-  background: linear-gradient(145deg, #1c1b19, #201f1d);
-  border: 1px solid #393836;
+  background: linear-gradient(145deg, var(--streak-bg-from), var(--streak-bg-to));
+  border: 1px solid var(--streak-border);
   border-radius: 16px;
   padding: 1.25rem 1.5rem;
-  color: #cdccca;
+  color: var(--streak-text);
   margin-bottom: 1.5rem;
   position: relative;
   overflow: hidden;
@@ -175,7 +126,7 @@ function dayName(dateStr) {
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 3px;
-  background: linear-gradient(90deg, #4f98a3, #e8af34);
+  background: linear-gradient(90deg, var(--streak-teal), var(--streak-gold));
 }
 
 /* Header */
@@ -189,7 +140,7 @@ function dayName(dateStr) {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: #797876;
+  color: var(--streak-muted);
   text-transform: uppercase;
 }
 .theme-toggle {
@@ -197,7 +148,7 @@ function dayName(dateStr) {
   border: none;
   cursor: pointer;
   font-size: 1rem;
-  color: #797876;
+  color: var(--streak-muted);
   padding: 0;
   line-height: 1;
   opacity: 0.6;
@@ -216,7 +167,7 @@ function dayName(dateStr) {
   font-size: 2.8rem;
   line-height: 1;
   animation: flicker 2.4s ease-in-out infinite;
-  filter: drop-shadow(0 0 10px rgba(232,175,52,0.4));
+  filter: drop-shadow(0 0 10px var(--streak-flame-glow));
 }
 @keyframes flicker {
   0%,100% { transform: scale(1) rotate(-1deg); }
@@ -231,14 +182,14 @@ function dayName(dateStr) {
   font-size: 2.5rem;
   font-weight: 800;
   line-height: 1;
-  background: linear-gradient(135deg, #e8af34, #fdab43);
+  background: linear-gradient(135deg, var(--streak-gold), var(--streak-gold-light));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 .streak-label {
   font-size: 0.8rem;
-  color: #797876;
+  color: var(--streak-muted);
 }
 .streak-rank {
   margin-left: auto;
@@ -251,15 +202,15 @@ function dayName(dateStr) {
 .rank-badge {
   font-size: 0.82rem;
   font-weight: 700;
-  color: #e8af34;
-  background: rgba(232,175,52,0.12);
-  border: 1px solid rgba(232,175,52,0.25);
+  color: var(--streak-gold);
+  background: var(--streak-gold-bg);
+  border: 1px solid var(--streak-gold-border);
   border-radius: 999px;
   padding: 0.25rem 0.75rem;
 }
 .rank-hint {
   font-size: 0.72rem;
-  color: #797876;
+  color: var(--streak-muted);
 }
 
 /* Days grid */
@@ -268,7 +219,7 @@ function dayName(dateStr) {
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: #797876;
+  color: var(--streak-muted);
   text-transform: uppercase;
   margin-bottom: 0.5rem;
 }
@@ -303,26 +254,26 @@ function dayName(dateStr) {
   min-height: 4px;
   transition: height 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.day-bar.done    { background: #4f98a3; }
+.day-bar.done    { background: var(--streak-teal); }
 .day-bar.today   {
-  background: linear-gradient(180deg, #e8af34, #4f98a3);
-  box-shadow: 0 0 8px rgba(79,152,163,0.35);
+  background: linear-gradient(180deg, var(--streak-gold), var(--streak-teal));
+  box-shadow: 0 0 8px var(--streak-teal-glow);
 }
-.day-bar.pending { background: rgba(232,175,52,0.55); }
-.day-bar.empty   { background: rgba(255,255,255,0.07); border-radius: 3px; }
+.day-bar.pending { background: var(--streak-pending-bar); }
+.day-bar.empty   { background: var(--streak-empty-bar); border-radius: 3px; }
 .day-dot {
   width: 5px; height: 5px;
   border-radius: 50%;
-  background: #4f98a3;
+  background: var(--streak-teal);
   opacity: 0;
 }
 .day-dot.active { opacity: 1; }
 .day-name {
   font-size: 0.65rem;
-  color: #5a5957;
+  color: var(--streak-faint);
   text-transform: uppercase;
 }
-.day-name.today { color: #4f98a3; font-weight: 700; }
+.day-name.today { color: var(--streak-teal); font-weight: 700; }
 .legend {
   display: flex;
   gap: 1rem;
@@ -333,14 +284,14 @@ function dayName(dateStr) {
   align-items: center;
   gap: 0.3rem;
   font-size: 0.7rem;
-  color: #797876;
+  color: var(--streak-muted);
 }
 .legend-dot {
   width: 8px; height: 8px;
   border-radius: 2px;
 }
-.legend-dot.done    { background: #4f98a3; }
-.legend-dot.pending { background: rgba(232,175,52,0.55); }
+.legend-dot.done    { background: var(--streak-teal); }
+.legend-dot.pending { background: var(--streak-pending-bar); }
 
 /* Stat boxes */
 .stats-grid {
@@ -350,8 +301,8 @@ function dayName(dateStr) {
   margin-bottom: 1.25rem;
 }
 .stat-box {
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.07);
+  background: var(--streak-stat-bg);
+  border: 1px solid var(--streak-stat-border);
   border-radius: 12px;
   padding: 0.75rem 0.6rem;
   display: flex;
@@ -363,11 +314,11 @@ function dayName(dateStr) {
   font-weight: 800;
   line-height: 1;
 }
-.stat-val.teal   { color: #4f98a3; }
-.stat-val.gold   { color: #e8af34; }
+.stat-val.teal { color: var(--streak-teal); }
+.stat-val.gold { color: var(--streak-gold); }
 .stat-lbl {
   font-size: 0.72rem;
-  color: #797876;
+  color: var(--streak-muted);
   line-height: 1.3;
 }
 
@@ -383,17 +334,17 @@ function dayName(dateStr) {
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: #797876;
+  color: var(--streak-muted);
   text-transform: uppercase;
 }
 .milestone-reward {
   font-size: 0.82rem;
   font-weight: 700;
-  color: #e8af34;
+  color: var(--streak-gold);
 }
 .progress-track {
   height: 6px;
-  background: rgba(255,255,255,0.08);
+  background: var(--streak-track-bg);
   border-radius: 999px;
   overflow: hidden;
   margin-bottom: 0.35rem;
@@ -401,18 +352,18 @@ function dayName(dateStr) {
 .progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4f98a3, #e8af34);
+  background: linear-gradient(90deg, var(--streak-teal), var(--streak-gold));
   transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .milestone-meta {
   display: flex;
   justify-content: space-between;
   font-size: 0.72rem;
-  color: #5a5957;
+  color: var(--streak-faint);
 }
 .milestone-max {
   font-size: 0.9rem;
-  color: #e8af34;
+  color: var(--streak-gold);
   margin-bottom: 0.75rem;
 }
 
@@ -421,18 +372,18 @@ function dayName(dateStr) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: rgba(255,255,255,0.05);
+  background: var(--streak-stat-bg);
   border-radius: 12px;
   padding: 0.65rem 1rem;
   margin-top: 0.25rem;
 }
 .bonus-label {
   font-size: 0.82rem;
-  color: #797876;
+  color: var(--streak-muted);
 }
 .bonus-val {
   font-size: 1.1rem;
   font-weight: 800;
-  color: #4f98a3;
+  color: var(--streak-teal);
 }
 </style>

@@ -120,6 +120,26 @@ onMounted(async () => {
   --limit-wk-bg:  #f0ebff;
   --limit-wk-txt: #5c35a0;
   --ln-color:     #016e5b;
+
+  /* ── Streak tokens (light) ── */
+  --streak-bg-from:    #1c1b19;
+  --streak-bg-to:      #201f1d;
+  --streak-border:     #393836;
+  --streak-text:       #cdccca;
+  --streak-muted:      #797876;
+  --streak-faint:      #5a5957;
+  --streak-teal:       #4f98a3;
+  --streak-teal-glow:  rgba(79, 152, 163, 0.35);
+  --streak-gold:       #e8af34;
+  --streak-gold-light: #fdab43;
+  --streak-gold-bg:    rgba(232, 175, 52, 0.12);
+  --streak-gold-border:rgba(232, 175, 52, 0.25);
+  --streak-flame-glow: rgba(232, 175, 52, 0.4);
+  --streak-pending-bar:rgba(232, 175, 52, 0.55);
+  --streak-empty-bar:  rgba(255, 255, 255, 0.07);
+  --streak-stat-bg:    rgba(255, 255, 255, 0.04);
+  --streak-stat-border:rgba(255, 255, 255, 0.07);
+  --streak-track-bg:   rgba(255, 255, 255, 0.08);
 }
 
 [data-theme="dark"] {
@@ -160,6 +180,26 @@ onMounted(async () => {
   --limit-wk-bg:  #1e1530;
   --limit-wk-txt: #a882e0;
   --ln-color:     #4fad8c;
+
+  /* ── Streak tokens (dark — identické, widget je vždy dark-style) ── */
+  --streak-bg-from:    #1c1b19;
+  --streak-bg-to:      #201f1d;
+  --streak-border:     #393836;
+  --streak-text:       #cdccca;
+  --streak-muted:      #797876;
+  --streak-faint:      #5a5957;
+  --streak-teal:       #4f98a3;
+  --streak-teal-glow:  rgba(79, 152, 163, 0.35);
+  --streak-gold:       #e8af34;
+  --streak-gold-light: #fdab43;
+  --streak-gold-bg:    rgba(232, 175, 52, 0.12);
+  --streak-gold-border:rgba(232, 175, 52, 0.25);
+  --streak-flame-glow: rgba(232, 175, 52, 0.4);
+  --streak-pending-bar:rgba(232, 175, 52, 0.55);
+  --streak-empty-bar:  rgba(255, 255, 255, 0.07);
+  --streak-stat-bg:    rgba(255, 255, 255, 0.04);
+  --streak-stat-border:rgba(255, 255, 255, 0.07);
+  --streak-track-bg:   rgba(255, 255, 255, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -201,6 +241,25 @@ onMounted(async () => {
     --limit-wk-bg:  #1e1530;
     --limit-wk-txt: #a882e0;
     --ln-color:     #4fad8c;
+    /* ── Streak tokens (system dark) ── */
+    --streak-bg-from:    #1c1b19;
+    --streak-bg-to:      #201f1d;
+    --streak-border:     #393836;
+    --streak-text:       #cdccca;
+    --streak-muted:      #797876;
+    --streak-faint:      #5a5957;
+    --streak-teal:       #4f98a3;
+    --streak-teal-glow:  rgba(79, 152, 163, 0.35);
+    --streak-gold:       #e8af34;
+    --streak-gold-light: #fdab43;
+    --streak-gold-bg:    rgba(232, 175, 52, 0.12);
+    --streak-gold-border:rgba(232, 175, 52, 0.25);
+    --streak-flame-glow: rgba(232, 175, 52, 0.4);
+    --streak-pending-bar:rgba(232, 175, 52, 0.55);
+    --streak-empty-bar:  rgba(255, 255, 255, 0.07);
+    --streak-stat-bg:    rgba(255, 255, 255, 0.04);
+    --streak-stat-border:rgba(255, 255, 255, 0.07);
+    --streak-track-bg:   rgba(255, 255, 255, 0.08);
   }
 }
 
