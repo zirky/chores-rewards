@@ -181,7 +181,14 @@
                 <div v-for="(r, i) in streakCfg.ranks" :key="i" class="streak-row-edit">
                   <input v-model.number="r.min_days" type="number" min="1" class="form-input streak-inp" placeholder="dny" title="Min. dní" />
                   <span class="streak-arrow">dní</span>
-                  <input v-model="r.icon" type="text" class="form-input streak-inp-icon" placeholder="🔥" title="Ikona" />
+                  <!-- Emoji picker -->
+                  <div class="emoji-wrap">
+                    <button type="button" class="emoji-btn" :title="'Vybrat ikonu'" @click.stop="streakCfg.pickerOpen = streakCfg.pickerOpen === i ? null : i">{{ r.icon || '🔥' }}</button>
+                    <div v-if="streakCfg.pickerOpen === i" class="emoji-picker">
+                      <button v-for="e in EMOJI_LIST" :key="e" type="button" class="emoji-option"
+                        @click.stop="r.icon = e; streakCfg.pickerOpen = null">{{ e }}</button>
+                    </div>
+                  </div>
                   <input v-model="r.label" type="text" class="form-input streak-inp-label" placeholder="Název úrovně" title="Název" />
                   <button class="btn btn-danger btn-sm" @click="streakCfg.ranks.splice(i,1)">✕</button>
                 </div>
@@ -383,6 +390,12 @@ import {
   getRankLabels, saveRankLabels
 } from '../api.js'
 
+const EMOJI_LIST = [
+  '🔥','🔥🔥','🔥🔥🔥','⚡','☄️','🌋','🏆','💎','🥋','🎯',
+  '🚀','💪','🦁','🐉','👑','🌟','⭐','🎖️','🏅','🤩',
+  '💯','🔑','🗡️','🛡️','⚔️','🧠','👊','🥇','🥈','🥉',
+]
+
 const mode         = ref('login')
 const loginPin     = ref('')
 const loginError   = ref('')
@@ -469,6 +482,7 @@ const streakCfg     = reactive({
   show: false, childId: null, childName: '', loading: false, saving: false,
   activeTab: 'milestones',
   milestones: [], multipliers: [], ranks: [],
+  pickerOpen: null,
   error: ''
 })
 
@@ -504,6 +518,7 @@ async function openStreakConfig(child) {
   streakCfg.childId = child.id; streakCfg.childName = child.name
   streakCfg.loading = true; streakCfg.error = ''
   streakCfg.activeTab = 'milestones'
+  streakCfg.pickerOpen = null
   streakCfg.show = true
   try {
     const [cfg, rankData] = await Promise.all([
@@ -779,9 +794,44 @@ function showToast(msg, type = 'ok') {
 .streak-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
 .streak-row-edit { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .streak-inp       { flex: 1; min-width: 0; max-width: 80px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: center; }
-.streak-inp-icon  { width: 48px; min-width: 0; padding: 0.35rem 0.3rem; font-size: 1rem; text-align: center; }
 .streak-inp-label { flex: 2; min-width: 0; max-width: 160px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: left; }
 .streak-arrow { color: var(--text-muted); flex-shrink: 0; font-size: 0.85rem; }
+
+/* Emoji picker */
+.emoji-wrap { position: relative; }
+.emoji-btn {
+  width: 3rem; height: 2.1rem;
+  font-size: 1.25rem; line-height: 1;
+  text-align: center;
+  background: var(--input-bg);
+  border: 2px solid var(--input-border);
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+}
+.emoji-btn:hover { border-color: var(--accent); }
+.emoji-picker {
+  position: absolute;
+  top: calc(100% + 4px); left: 0;
+  z-index: 200;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 0.2rem;
+  width: 290px;
+  box-shadow: var(--shadow-md);
+}
+.emoji-option {
+  font-size: 1.1rem; width: 2rem; height: 2rem;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: none;
+  border-radius: 4px; cursor: pointer; padding: 0;
+}
+.emoji-option:hover { background: var(--surface-2); }
 
 .btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; transition: opacity 0.15s; }
 .btn-sm { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
