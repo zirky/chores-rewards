@@ -15,16 +15,7 @@
     </div>
 
     <!-- STREAK WIDGET -->
-    <StreakWidget v-if="streak" :streak="streak" :streakDemo="streakDemo" />
-    <div v-else-if="streakLoading" class="card muted">Načítám streak…</div>
-
-    <!-- BEST LEVEL PANEL -->
-    <div class="card best-level-card" v-if="streak && streak.best_level">
-      <div class="best-level-title">🏆 Nejlepší měsíc</div>
-      <div class="best-level-icon">{{ streak.best_level.icon }}</div>
-      <div class="best-level-label">{{ streak.best_level.label }}</div>
-      <div class="best-level-count">{{ streak.best_level.count }}× dosaženo</div>
-    </div>
+    <StreakWidget :childId="childId" ref="streakRef" />
 
     <!-- SIMULACE — pouze v DEV módu -->
     <div class="card sim-card" v-if="isDev">
@@ -124,7 +115,7 @@
 import { ref, computed, onMounted } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
 import StreakWidget from '../components/StreakWidget.vue'
-import { getTasks, getHistory, getRate, getStreakStatus } from '../api.js'
+import { getTasks, getHistory, getRate } from '../api.js'
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -135,19 +126,17 @@ const isDev = import.meta.env.VITE_ENV === 'development'
 
 const tasks          = ref([])
 const history        = ref([])
-const streak         = ref(null)
-const streakLoading  = ref(true)
-const streakDemo     = ref(false)
 const loading        = ref(true)
 const historyLoading = ref(false)
 const rate           = ref(null)
+const streakRef      = ref(null)
 
 const simLoading = ref(false)
 const simResult  = ref(null)
 const simError   = ref(null)
 
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
+  await Promise.all([loadTasks(), loadHistory(), loadRate()])
   loading.value = false
 })
 
@@ -162,19 +151,6 @@ async function loadHistory() {
 async function loadRate() {
   try { rate.value = await getRate() } catch {}
 }
-async function loadStreak() {
-  streakLoading.value = true
-  try {
-    const data = await getStreakStatus(props.childId, false)
-    if (data.current_streak === 0 && data.days_data.every(d => d.count === 0 && (d.pending || 0) === 0)) {
-      const demo = await getStreakStatus(props.childId, true)
-      streak.value = demo; streakDemo.value = true
-    } else {
-      streak.value = data; streakDemo.value = false
-    }
-  } catch {}
-  finally { streakLoading.value = false }
-}
 
 async function runSimulation() {
   simLoading.value = true; simResult.value = null; simError.value = null
@@ -186,7 +162,8 @@ async function runSimulation() {
       throw new Error(err.detail || `HTTP ${res.status}`)
     }
     simResult.value = await res.json()
-    await loadStreak()
+    // Reload streak widget after simulation
+    if (streakRef.value?.reload) streakRef.value.reload()
   } catch (e) {
     simError.value = e.message
   } finally {
@@ -194,7 +171,11 @@ async function runSimulation() {
   }
 }
 
-async function onSubmitted() { await loadHistory(); await loadStreak() }
+async function onSubmitted() {
+  await loadHistory()
+  // Reload streak widget after task submitted
+  if (streakRef.value?.reload) streakRef.value.reload()
+}
 
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' }
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
@@ -214,21 +195,6 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; align-items: center; }
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: #555; }
-/* Best level panel */
-.best-level-card {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  color: #e0e0e0;
-  border-radius: 16px;
-  padding: 1rem 1.5rem;
-  margin-bottom: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.best-level-title { font-size: 0.75rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
-.best-level-icon  { font-size: 1.6rem; line-height: 1; }
-.best-level-label { font-size: 1rem; font-weight: 700; color: #e0e0e0; }
-.best-level-count { font-size: 0.8rem; color: #f9a825; margin-left: auto; white-space: nowrap; }
 /* sim */
 .sim-card { border: 2px dashed #2a2a4a; background: #0f0f1e; color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
 .sim-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
