@@ -24,6 +24,24 @@ class StreakConfig(BaseModel):
     multipliers: List[Multiplier]
 
 # ---------------------------------------------------------------------------
+# Rank definice — jednoznačné ikony (1 emoji každý)
+# ---------------------------------------------------------------------------
+
+RANK_LEVELS = [
+    {"min_days": 30, "icon": "☄️",  "label": "Chuck Norris"},
+    {"min_days": 14, "icon": "🥋",  "label": "Cimrman"},
+    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zapálený"},
+    {"min_days":  3, "icon": "🔥🔥", "label": "Pilný"},
+    {"min_days":  1, "icon": "🔥",   "label": "Začátečník"},
+]
+
+def get_rank(streak: int):
+    for level in RANK_LEVELS:
+        if streak >= level["min_days"]:
+            return {"icon": level["icon"], "label": level["label"]}
+    return {"icon": "💤", "label": "Žádný streak"}
+
+# ---------------------------------------------------------------------------
 # Pomocné funkce
 # ---------------------------------------------------------------------------
 
@@ -279,21 +297,6 @@ async def compute_streak(child_id: int, db):
     }
 
 
-def get_rank(streak: int):
-    if streak >= 30:
-        return {"icon": "☄️", "label": "Chuck Norris"}
-    elif streak >= 14:
-        return {"icon": "🥋", "label": "Cimrman"}
-    elif streak >= 7:
-        return {"icon": "🔥🔥🔥", "label": "Zapálený"}
-    elif streak >= 3:
-        return {"icon": "🔥🔥", "label": "Pilný"}
-    elif streak >= 1:
-        return {"icon": "🔥", "label": "Začátečník"}
-    else:
-        return {"icon": "💤", "label": "Žádný streak"}
-
-
 async def get_next_milestone(child_id: int, streak: int, db):
     async with db.execute(
         "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days > ? ORDER BY days ASC LIMIT 1",
@@ -322,40 +325,41 @@ async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db
     return round(base_sats * factor)
 
 
-async def get_best_level(child_id: int, db):
-    """Vrátí nejlepší dosažený rank z historie uzavřených streak_bonuses."""
+async def get_level_counts(child_id: int, db) -> list:
+    """
+    Vrátí počet uzavřených runů pro každý rank level z history streak_bonuses.
+    Každý uzavřený run je reprezentován nejvyšším milníkem (max streak_days) v daném runu.
+    """
+    # Načteme všechny uzavřené runy (unikátní run_start+run_end kombinace s max streak_days)
     async with db.execute(
         """
-        SELECT streak_days, COUNT(*) as cnt
+        SELECT run_start, run_end, MAX(streak_days) as max_days
         FROM streak_bonuses
         WHERE child_id = ?
-        GROUP BY streak_days
-        ORDER BY streak_days DESC
-        LIMIT 1
+        GROUP BY run_start, run_end
+        ORDER BY run_start
         """,
         (child_id,)
     ) as cur:
-        row = await cur.fetchone()
-    if not row:
-        return None
-    best_days = row["streak_days"]
-    async with db.execute(
-        """
-        SELECT COUNT(DISTINCT month_key) as month_count
-        FROM streak_bonuses
-        WHERE child_id = ? AND streak_days >= ?
-        """,
-        (child_id, best_days)
-    ) as cur:
-        cnt_row = await cur.fetchone()
-    count = cnt_row["month_count"] if cnt_row else 1
-    rank = get_rank(best_days)
-    return {
-        "days": best_days,
-        "icon": rank["icon"],
-        "label": rank["label"],
-        "count": count,
-    }
+        rows = await cur.fetchall()
+
+    # Spočítáme kolik runů dosáhlo každého ranku
+    counts = {level["label"]: 0 for level in RANK_LEVELS}
+    for row in rows:
+        rank = get_rank(row["max_days"])
+        label = rank["label"]
+        if label in counts:
+            counts[label] += 1
+
+    # Vrátíme jako array ve správném pořadí (od nejnižší po nejvyšší)
+    result = []
+    for level in reversed(RANK_LEVELS):  # Začátečník → Chuck Norris
+        result.append({
+            "label": level["label"],
+            "icon": level["icon"],
+            "count": counts.get(level["label"], 0),
+        })
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +408,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
             current_milestone["base_sats"], db
         )
 
-    best_level = await get_best_level(child_id, db)
+    level_counts = await get_level_counts(child_id, db)
 
     return {
         **streak_info,
@@ -413,7 +417,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
         "bonus_preview": bonus_preview,
         "current_milestone": current_milestone,
         "current_bonus_sats": current_bonus_sats,
-        "best_level": best_level,
+        "level_counts": level_counts,
     }
 
 
