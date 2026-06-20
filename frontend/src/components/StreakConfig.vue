@@ -42,7 +42,7 @@
 
     <!-- Úrovně -->
     <div v-if="activeTab === 'ranks'" class="section">
-      <p class="section-hint">Názvy a ikony úrovní podle délky streak (minimální počet dní)</p>
+      <p class="section-hint">Název a ikona úrovně dle minimálního počtu dní streaku</p>
       <div v-for="(r, i) in ranks" :key="i" class="row rank-row">
         <input
           type="number"
@@ -58,16 +58,22 @@
             type="button"
             class="emoji-btn"
             :title="'Vybrat ikonu'"
-            @click="togglePicker(i)"
+            @click.stop="togglePicker(i)"
           >{{ r.icon || '🔥' }}</button>
-          <div v-if="pickerOpen === i" class="emoji-picker">
-            <button
-              v-for="e in EMOJI_LIST"
-              :key="e"
-              type="button"
-              class="emoji-option"
-              @click="pickEmoji(i, e)"
-            >{{ e }}</button>
+          <div v-if="pickerOpen === i" class="emoji-picker" @click.stop>
+            <div class="emoji-picker-header">
+              <span class="emoji-picker-title">Vyber ikonu</span>
+              <button type="button" class="emoji-picker-close" @click="pickerOpen = null">×</button>
+            </div>
+            <div class="emoji-picker-grid">
+              <button
+                v-for="e in EMOJI_LIST"
+                :key="e"
+                type="button"
+                class="emoji-option"
+                @click="pickEmoji(i, e)"
+              >{{ e }}</button>
+            </div>
           </div>
         </div>
         <input
@@ -284,22 +290,53 @@ input[type="number"] { width: 68px; }
   border: 1px solid #333;
   border-radius: 8px;
   padding: 0.5rem;
-  display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 0.2rem;
-  width: 280px;
+  width: 320px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.5);
 }
+
+.emoji-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid #2a2a2a;
+}
+.emoji-picker-title {
+  font-size: 0.78rem;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.emoji-picker-close {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+  border-radius: 4px;
+}
+.emoji-picker-close:hover { color: #e94560; background: #2a2a2a; }
+
+.emoji-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 0.25rem;
+}
+
 .emoji-option {
-  font-size: 1.1rem;
-  width: 2rem;
-  height: 2rem;
+  font-size: 1.3rem;
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 2.4rem;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
   background: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   padding: 0;
   line-height: 1;
