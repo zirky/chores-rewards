@@ -90,6 +90,30 @@ async def get_approved_days_in_month(child_id: int, year: int, month: int, db) -
     return {r["day"]: r["cnt"] for r in rows}
 
 
+async def get_pending_days_in_month(child_id: int, year: int, month: int, db) -> dict:
+    """
+    Vrátí slovník {date_str: count} pro pending (čekající na schválení) completions
+    v daném měsíci, počítáno podle submitted_at.
+    """
+    month_start = date(year, month, 1).isoformat()
+    month_end = _last_day_of_month(date(year, month, 1)).isoformat()
+    async with db.execute(
+        """
+        SELECT date(submitted_at) AS day, COUNT(*) AS cnt
+        FROM task_completions
+        WHERE child_id = ?
+          AND status = 'submitted'
+          AND date(submitted_at) >= ?
+          AND date(submitted_at) <= ?
+        GROUP BY day
+        ORDER BY day
+        """,
+        (child_id, month_start, month_end)
+    ) as cur:
+        rows = await cur.fetchall()
+    return {r["day"]: r["cnt"] for r in rows}
+
+
 def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_day: date = None) -> list:
     """
     Rozloží dny v měsíci na seznam "streak runů".
@@ -243,6 +267,9 @@ async def compute_streak(child_id: int, db):
     approved_days = await get_approved_days_in_month(
         child_id, today.year, today.month, db
     )
+    pending_days = await get_pending_days_in_month(
+        child_id, today.year, today.month, db
+    )
 
     runs = compute_streaks_in_month(approved_days, today.year, today.month, up_to_day=today)
 
@@ -265,7 +292,8 @@ async def compute_streak(child_id: int, db):
         day_str = day.isoformat()
         days_data.append({
             "date": day_str,
-            "count": approved_days.get(day_str, 0)
+            "count": approved_days.get(day_str, 0),
+            "pending": pending_days.get(day_str, 0),
         })
 
     return {
@@ -323,7 +351,11 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
             "last_day_count": 2,
             "total_today": 2,
             "days_data": [
-                {"date": (date.today() - timedelta(days=i)).isoformat(), "count": 2 if i < 14 else 0}
+                {
+                    "date": (date.today() - timedelta(days=i)).isoformat(),
+                    "count": 2 if i < 14 else 0,
+                    "pending": 1 if i == 0 else 0,
+                }
                 for i in range(6, -1, -1)
             ],
             "month_runs": 1,

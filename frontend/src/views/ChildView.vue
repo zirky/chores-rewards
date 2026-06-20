@@ -42,12 +42,18 @@
         <div v-for="d in streak.days_data" :key="d.date" class="streak-bar-col">
           <div
             class="streak-bar"
-            :class="{ active: d.count > 0, today: d.date === todayStr }"
-            :style="{ height: barHeight(d.count) + 'px' }"
-            :title="d.date + ': ' + d.count + ' úkolů'"
+            :class="barClass(d)"
+            :style="{ height: barHeight(d) + 'px' }"
+            :title="barTitle(d)"
           ></div>
           <div class="streak-bar-label">{{ shortDay(d.date) }}</div>
         </div>
+      </div>
+
+      <!-- Legenda -->
+      <div class="streak-legend">
+        <span class="legend-dot legend-approved"></span><span>Schváleno</span>
+        <span class="legend-dot legend-pending"></span><span>Čeká na schválení</span>
       </div>
 
       <div class="streak-progress" v-if="streak.next_milestone">
@@ -204,7 +210,7 @@ async function loadStreak() {
   streakLoading.value = true
   try {
     const data = await getStreakStatus(props.childId, false)
-    if (data.current_streak === 0 && data.days_data.every(d => d.count === 0)) {
+    if (data.current_streak === 0 && data.days_data.every(d => d.count === 0 && (d.pending || 0) === 0)) {
       const demo = await getStreakStatus(props.childId, true)
       streak.value = demo; streakDemo.value = true
     } else {
@@ -237,9 +243,27 @@ async function onSubmitted() { await loadHistory(); await loadStreak() }
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' }
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
 function shortDay(dateStr) { return DAY_SHORT[new Date(dateStr + 'T12:00:00').getDay()] }
-function barHeight(count) {
-  const maxCount = Math.max(...(streak.value?.days_data.map(d => d.count) || [1]), 1)
-  return Math.max(4, Math.round((count / maxCount) * 40))
+
+// Výška baru = maximum z approved + pending
+function barHeight(d) {
+  const total = (d.count || 0) + (d.pending || 0)
+  const maxCount = Math.max(...(streak.value?.days_data.map(x => (x.count || 0) + (x.pending || 0)) || [1]), 1)
+  return Math.max(4, Math.round((total / maxCount) * 40))
+}
+
+// CSS třída baru: schváleno = approved (zelená), pouze pending = pending (oranžová), dnes = zvýraznění
+function barClass(d) {
+  const isToday = d.date === todayStr
+  if (d.count > 0) return isToday ? 'approved today' : 'approved'
+  if ((d.pending || 0) > 0) return isToday ? 'pending today' : 'pending'
+  return isToday ? 'today-empty' : ''
+}
+
+function barTitle(d) {
+  const parts = []
+  if (d.count > 0) parts.push(`${d.count} schválených`)
+  if ((d.pending || 0) > 0) parts.push(`${d.pending} čeká na schválení`)
+  return d.date + (parts.length ? ': ' + parts.join(', ') : ': žádné úkoly')
 }
 
 const progressPct  = computed(() => {
@@ -273,12 +297,29 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .streak-next-label { font-size: 0.75rem; color: #aaa; }
 .streak-next-val   { font-size: 1.3rem; font-weight: 700; color: #e0e0e0; }
 .streak-next-sats  { font-size: 0.8rem; color: #f9a825; }
-.streak-bars { display: flex; gap: 0.4rem; align-items: flex-end; height: 56px; margin-bottom: 0.5rem; }
+.streak-bars { display: flex; gap: 0.4rem; align-items: flex-end; height: 56px; margin-bottom: 0.4rem; }
 .streak-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.streak-bar { width: 100%; background: #333; border-radius: 4px 4px 0 0; transition: height 0.3s ease; min-height: 4px; }
-.streak-bar.active { background: #f9a825; }
-.streak-bar.today  { background: #e94560; }
+.streak-bar {
+  width: 100%;
+  background: #333;
+  border-radius: 4px 4px 0 0;
+  transition: height 0.3s ease;
+  min-height: 4px;
+}
+/* Schváleno = zelená */
+.streak-bar.approved        { background: #4caf50; }
+.streak-bar.approved.today  { background: #69f07a; box-shadow: 0 0 6px #4caf5088; }
+/* Čeká = oranžová */
+.streak-bar.pending         { background: #f9a825; }
+.streak-bar.pending.today   { background: #ffcc55; box-shadow: 0 0 6px #f9a82588; }
+/* Dnes bez úkolů */
+.streak-bar.today-empty     { background: #444; }
 .streak-bar-label  { font-size: 0.65rem; color: #888; }
+/* Legenda */
+.streak-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.72rem; color: #aaa; margin-bottom: 0.6rem; flex-wrap: wrap; }
+.legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend-approved { background: #4caf50; }
+.legend-pending  { background: #f9a825; }
 .streak-progress { margin-top: 0.6rem; }
 .streak-progress-bar { height: 6px; background: #333; border-radius: 9999px; overflow: hidden; margin-bottom: 0.3rem; }
 .streak-progress-fill { height: 100%; background: linear-gradient(90deg, #f9a825, #e94560); border-radius: 9999px; transition: width 0.5s ease; }
