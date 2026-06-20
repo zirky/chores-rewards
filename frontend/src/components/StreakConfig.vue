@@ -21,7 +21,7 @@
         <span>→</span>
         <input type="number" v-model.number="m.base_sats" min="1" placeholder="Sats" />
         <span>sats</span>
-        <button class="btn-remove" @click="milestones.splice(i, 1)" title="Odebrat">×</button>
+        <button class="btn-remove" @click="milestones.splice(i, 1)" title="Odebrat">&times;</button>
       </div>
       <button class="btn-add" @click="milestones.push({ days: 0, base_sats: 0 })">+ Přidat milník</button>
     </div>
@@ -30,12 +30,12 @@
     <div v-if="activeTab === 'multipliers'" class="section">
       <p class="section-hint">Průměrný počet úkolů/den ↔ násobitel odměny</p>
       <div v-for="(m, i) in multipliers" :key="i" class="row">
-        <span>≥</span>
+        <span>&ge;</span>
         <input type="number" v-model.number="m.min_avg" step="0.5" min="0" placeholder="Průměr" />
         <span>úkolů/den →</span>
         <input type="number" v-model.number="m.factor" step="0.1" min="1" placeholder="Faktor" />
-        <span>×</span>
-        <button class="btn-remove" @click="multipliers.splice(i, 1)" title="Odebrat">×</button>
+        <span>&times;</span>
+        <button class="btn-remove" @click="multipliers.splice(i, 1)" title="Odebrat">&times;</button>
       </div>
       <button class="btn-add" @click="multipliers.push({ min_avg: 0, factor: 1 })">+ Přidat hranici</button>
     </div>
@@ -63,7 +63,7 @@
           <div v-if="pickerOpen === i" class="emoji-picker" @click.stop>
             <div class="emoji-picker-header">
               <span class="emoji-picker-title">Vyber ikonu</span>
-              <button type="button" class="emoji-picker-close" @click="pickerOpen = null">×</button>
+              <button type="button" class="emoji-picker-close" @click="pickerOpen = null">&times;</button>
             </div>
             <div class="emoji-picker-grid">
               <button
@@ -82,7 +82,7 @@
           placeholder="Název úrovně"
           class="input-label"
         />
-        <button class="btn-remove" @click="ranks.splice(i, 1)" title="Odebrat">×</button>
+        <button class="btn-remove" @click="ranks.splice(i, 1)" title="Odebrat">&times;</button>
       </div>
       <button class="btn-add" @click="ranks.push({ min_days: 1, icon: '🔥', label: '' })">+ Přidat úroveň</button>
     </div>
@@ -93,7 +93,7 @@
       <button class="btn-save" :disabled="saving" @click="save">
         {{ saving ? 'Ukládám…' : 'Uložit' }}
       </button>
-      <span v-if="saved" class="saved-msg">✓ Uloženo</span>
+      <span v-if="saved" class="saved-msg">&#10003; Uloženo</span>
     </div>
 
     <!-- Čekající bonusy -->
@@ -106,7 +106,7 @@
           · <strong>{{ b.sats }} sats</strong>
         </span>
         <span class="badge" :class="'badge-' + b.status">{{ statusLabel(b.status) }}</span>
-        <button v-if="b.status === 'pending'" class="btn-approve" @click="approve(b.id)">✓ Schválit</button>
+        <button v-if="b.status === 'pending'" class="btn-approve" @click="approve(b.id)">&#10003; Schválit</button>
       </div>
     </div>
   </div>
