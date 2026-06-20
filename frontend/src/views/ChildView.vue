@@ -15,69 +15,8 @@
     </div>
 
     <!-- STREAK WIDGET -->
-    <div class="card streak-card" v-if="streak">
-      <div class="streak-top">
-        <!-- Levý blok: ikona + streak + rank -->
-        <div class="streak-rank">
-          <span class="streak-icon">{{ streak.rank.icon }}</span>
-          <div>
-            <div class="streak-label">{{ streak.rank.label }}</div>
-            <div class="streak-days">
-              <span class="streak-num">{{ streak.current_streak }}</span>
-              <span class="streak-unit">{{ streak.current_streak === 1 ? 'den v řadě' : streak.current_streak < 5 ? 'dny v řadě' : 'dní v řadě' }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pravé bloky: dosaženo + další bonus -->
-        <div class="streak-right-blocks">
-          <!-- Dosažený milestone -->
-          <div class="streak-next streak-achieved" v-if="streak.current_milestone">
-            <div class="streak-next-label">✅ Dosaženo</div>
-            <div class="streak-next-val">{{ streak.current_milestone.days }} dní</div>
-            <div class="streak-next-sats">~{{ streak.current_bonus_sats }} sats</div>
-          </div>
-
-          <!-- Další bonus -->
-          <div class="streak-next" v-if="streak.next_milestone">
-            <div class="streak-next-label">Další bonus za</div>
-            <div class="streak-next-val">{{ streak.next_milestone.days - streak.current_streak }} dní</div>
-            <div class="streak-next-sats">~{{ streak.bonus_preview }} sats</div>
-          </div>
-          <div class="streak-next" v-else-if="!streak.current_milestone">
-            <div class="streak-next-label">🏆 Dosáhl jsi</div>
-            <div class="streak-next-val">maxima!</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="streak-bars">
-        <div v-for="d in streak.days_data" :key="d.date" class="streak-bar-col">
-          <div
-            class="streak-bar"
-            :class="barClass(d)"
-            :style="{ height: barHeight(d) + 'px' }"
-            :title="barTitle(d)"
-          ></div>
-          <div class="streak-bar-label">{{ shortDay(d.date) }}</div>
-        </div>
-      </div>
-
-      <!-- Legenda -->
-      <div class="streak-legend">
-        <span class="legend-dot legend-approved"></span><span>Schváleno</span>
-        <span class="legend-dot legend-pending"></span><span>Čeká na schválení</span>
-      </div>
-
-      <div class="streak-progress" v-if="streak.next_milestone">
-        <div class="streak-progress-bar">
-          <div class="streak-progress-fill" :style="{ width: progressPct + '%' }"></div>
-        </div>
-        <div class="streak-progress-text">{{ streak.current_streak }} / {{ streak.next_milestone.days }} dní</div>
-      </div>
-
-      <div class="streak-demo-hint" v-if="streakDemo">⚠️ Demo režim – zobrazuji testovací data</div>
-    </div>
+    <StreakWidget v-if="streak" :streak="streak" :streakDemo="streakDemo" />
+    <div v-else-if="streakLoading" class="card muted">Načítám streak…</div>
 
     <!-- BEST LEVEL PANEL -->
     <div class="card best-level-card" v-if="streak && streak.best_level">
@@ -86,8 +25,6 @@
       <div class="best-level-label">{{ streak.best_level.label }}</div>
       <div class="best-level-count">{{ streak.best_level.count }}× dosaženo</div>
     </div>
-
-    <div v-else-if="streakLoading" class="card muted">Načítám streak…</div>
 
     <!-- SIMULACE — pouze v DEV módu -->
     <div class="card sim-card" v-if="isDev">
@@ -186,9 +123,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
+import StreakWidget from '../components/StreakWidget.vue'
 import { getTasks, getHistory, getRate, getStreakStatus } from '../api.js'
-
-const DAY_SHORT = ['Ne','Po','Út','St','Čt','Pá','So']
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -209,8 +145,6 @@ const rate           = ref(null)
 const simLoading = ref(false)
 const simResult  = ref(null)
 const simError   = ref(null)
-
-const todayStr = new Date().toISOString().slice(0, 10)
 
 onMounted(async () => {
   await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
@@ -264,32 +198,7 @@ async function onSubmitted() { await loadHistory(); await loadStreak() }
 
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' }
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
-function shortDay(dateStr) { return DAY_SHORT[new Date(dateStr + 'T12:00:00').getDay()] }
 
-function barHeight(d) {
-  const total = (d.count || 0) + (d.pending || 0)
-  const maxCount = Math.max(...(streak.value?.days_data.map(x => (x.count || 0) + (x.pending || 0)) || [1]), 1)
-  return Math.max(4, Math.round((total / maxCount) * 40))
-}
-
-function barClass(d) {
-  const isToday = d.date === todayStr
-  if (d.count > 0) return isToday ? 'approved today' : 'approved'
-  if ((d.pending || 0) > 0) return isToday ? 'pending today' : 'pending'
-  return isToday ? 'today-empty' : ''
-}
-
-function barTitle(d) {
-  const parts = []
-  if (d.count > 0) parts.push(`${d.count} schválených`)
-  if ((d.pending || 0) > 0) parts.push(`${d.pending} čeká na schválení`)
-  return d.date + (parts.length ? ': ' + parts.join(', ') : ': žádné úkoly')
-}
-
-const progressPct  = computed(() => {
-  if (!streak.value?.next_milestone) return 100
-  return Math.min(100, Math.round((streak.value.current_streak / streak.value.next_milestone.days) * 100))
-})
 const pendingCount = computed(() => history.value.filter(c => c.status === 'submitted').length)
 const approvedSats = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0))
 const approvedCzk  = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_czk  || 0), 0).toFixed(2))
@@ -305,44 +214,6 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; align-items: center; }
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: #555; }
-.streak-card { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 0.75rem; }
-.streak-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
-.streak-rank { display: flex; align-items: center; gap: 0.75rem; }
-.streak-icon { font-size: 2.2rem; line-height: 1; }
-.streak-label { font-size: 0.8rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.05em; }
-.streak-days { display: flex; align-items: baseline; gap: 0.35rem; }
-.streak-num  { font-size: 2.4rem; font-weight: 800; color: #f9a825; line-height: 1; }
-.streak-unit { font-size: 0.9rem; color: #ccc; }
-.streak-right-blocks { display: flex; gap: 1.25rem; align-items: flex-start; }
-.streak-next { text-align: right; }
-.streak-achieved { border-right: 1px solid #2a2a4a; padding-right: 1.25rem; }
-.streak-next-label { font-size: 0.75rem; color: #aaa; }
-.streak-next-val   { font-size: 1.3rem; font-weight: 700; color: #e0e0e0; }
-.streak-next-sats  { font-size: 0.8rem; color: #f9a825; }
-.streak-bars { display: flex; gap: 0.4rem; align-items: flex-end; height: 56px; margin-bottom: 0.4rem; }
-.streak-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.streak-bar {
-  width: 100%;
-  background: #333;
-  border-radius: 4px 4px 0 0;
-  transition: height 0.3s ease;
-  min-height: 4px;
-}
-.streak-bar.approved        { background: #4caf50; }
-.streak-bar.approved.today  { background: #69f07a; box-shadow: 0 0 6px #4caf5088; }
-.streak-bar.pending         { background: #f9a825; }
-.streak-bar.pending.today   { background: #ffcc55; box-shadow: 0 0 6px #f9a82588; }
-.streak-bar.today-empty     { background: #444; }
-.streak-bar-label  { font-size: 0.65rem; color: #888; }
-.streak-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.9rem; color: #ccc; margin-bottom: 0.6rem; flex-wrap: wrap; }
-.legend-dot { width: 13px; height: 13px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
-.legend-approved { background: #4caf50; }
-.legend-pending  { background: #f9a825; }
-.streak-progress { margin-top: 0.6rem; }
-.streak-progress-bar { height: 6px; background: #333; border-radius: 9999px; overflow: hidden; margin-bottom: 0.3rem; }
-.streak-progress-fill { height: 100%; background: linear-gradient(90deg, #f9a825, #e94560); border-radius: 9999px; transition: width 0.5s ease; }
-.streak-progress-text { font-size: 0.75rem; color: #888; text-align: right; }
-.streak-demo-hint { margin-top: 0.5rem; font-size: 0.72rem; color: #f9a825; opacity: 0.7; }
 /* Best level panel */
 .best-level-card {
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
