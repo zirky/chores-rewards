@@ -804,18 +804,22 @@ function showToast(msg, type = 'ok') {
 .streak-arrow { color: var(--text-muted); flex-shrink: 0; font-size: 0.85rem; }
 
 /* Emoji picker */
-.emoji-wrap { position: relative; }
+.emoji-wrap { position: relative; flex-shrink: 0; }
 .emoji-btn {
-  width: 3.2rem; height: 2.8rem;
-  font-size: 1.5rem; line-height: 1;
+  min-width: 2.8rem;
+  width: auto;
+  height: 2.8rem;
+  font-size: 1.3rem;
+  line-height: 1;
   text-align: center;
   background: var(--input-bg);
   border: 2px solid var(--input-border);
   border-radius: 8px;
   cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  padding: 0.2rem;
-  overflow: hidden;
+  padding: 0.2rem 0.45rem;
+  overflow: visible;
+  white-space: nowrap;
 }
 .emoji-btn:hover { border-color: var(--accent); }
 .emoji-picker {
