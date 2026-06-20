@@ -5,11 +5,7 @@ from app.database import get_db
 from app.models import CompletionCreate, CompletionReview, CompletionResponse
 from app.auth import require_parent
 from app.coingecko import get_btc_czk_rate, czk_to_sats
-from app.routers.streak import (
-    maybe_close_previous_month, compute_streaks_in_month,
-    get_approved_days_in_month, get_milestones_achieved,
-    get_multiplier_factor, close_month_bonuses
-)
+from app.routers.streak import _write_streak_bonuses_for_closed_runs
 
 router = APIRouter()
 
@@ -139,42 +135,6 @@ async def get_history(child_id: int, db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
-async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
-    """Spolecna logika: zapise bonusy za vsechny uzavrene runy v aktualnim mesici."""
-    today = date.today()
-    approved_days = await get_approved_days_in_month(child_id, today.year, today.month, db)
-    runs = compute_streaks_in_month(approved_days, today.year, today.month, up_to_day=today)
-    month_key = f"{today.year:04d}-{today.month:02d}"
-
-    for run in runs:
-        if not run["closed"]:
-            continue
-        run_start_str = run["start"].isoformat()
-        milestones = await get_milestones_achieved(child_id, run["days"], db)
-        for m in milestones:
-            async with db.execute(
-                """
-                SELECT COUNT(*) FROM streak_bonuses
-                WHERE child_id = ? AND month_key = ? AND run_start = ? AND streak_days = ?
-                """,
-                (child_id, month_key, run_start_str, m["days"])
-            ) as cur:
-                exists = (await cur.fetchone())[0]
-            if not exists:
-                factor = await get_multiplier_factor(child_id, run["last_day_count"], db)
-                sats = round(m["base_sats"] * factor)
-                await db.execute(
-                    """
-                    INSERT INTO streak_bonuses
-                        (child_id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end)
-                    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
-                    """,
-                    (child_id, m["days"], float(run["last_day_count"]), sats,
-                     month_key, run_start_str, run["end"].isoformat())
-                )
-    await db.commit()
-
-
 @router.patch("/{completion_id}/approve", summary="Rodic: schvali ukol",
               dependencies=[Depends(require_parent)])
 async def approve_completion(
@@ -196,7 +156,7 @@ async def approve_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze schvalit – aktualni stav: {row['status']}")
+        raise HTTPException(400, f"Nelze schvalit \u2013 aktualni stav: {row['status']}")
 
     try:
         rate = await get_btc_czk_rate()
@@ -220,10 +180,8 @@ async def approve_completion(
     )
     await db.commit()
 
-    child_id = row["child_id"]
-    submitted_date = date.fromisoformat(row["submitted_at"][:10])
-    await maybe_close_previous_month(child_id, submitted_date, db)
-    await _write_streak_bonuses_for_closed_runs(child_id, db)
+    # Po schvaleni: zapsat bonusy za vsechny uzavrene runy (rolling okno)
+    await _write_streak_bonuses_for_closed_runs(row["child_id"], db)
 
     return {
         "id": completion_id,
@@ -249,7 +207,7 @@ async def reject_completion(
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze zamitnou – aktualni stav: {row['status']}")
+        raise HTTPException(400, f"Nelze zamitnou \u2013 aktualni stav: {row['status']}")
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     await db.execute(

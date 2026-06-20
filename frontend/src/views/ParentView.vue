@@ -66,7 +66,8 @@
                 <td class="actions">
                   <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">✏️ Upravit</button>
                   <button class="btn btn-ghost btn-sm" @click="openStreakConfig(child)">🔥 Streak</button>
-                  <button v-if="child.active" class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">⏸</button>
+                  <button v-if="child.active"  class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">⏸</button>
+                  <button v-if="!child.active" class="btn btn-success  btn-sm" @click="activate(child)"   title="Aktivovat">▶️</button>
                   <button class="btn btn-danger btn-sm" @click="confirmDelete(child)" title="Trvale vymazat">🗑️</button>
                 </td>
               </tr>
@@ -138,26 +139,56 @@
           <h3>🔥 Streak bonusy – {{ streakCfg.childName }}</h3>
           <div v-if="streakCfg.loading" class="muted">Načítám…</div>
           <template v-else>
-            <label class="form-label">Milníky (dny → base sats)</label>
-            <div class="streak-rows">
-              <div v-for="(m, i) in streakCfg.milestones" :key="i" class="streak-row-edit">
-                <input v-model.number="m.days" type="number" min="1" class="form-input streak-inp" placeholder="dny" />
-                <span class="streak-arrow">→</span>
-                <input v-model.number="m.base_sats" type="number" min="1" class="form-input streak-inp" placeholder="sats" />
-                <button class="btn btn-danger btn-sm" @click="streakCfg.milestones.splice(i,1)">✕</button>
-              </div>
+            <!-- Záložky -->
+            <div class="streak-tabs">
+              <button v-for="tab in streakTabs" :key="tab.id"
+                class="streak-tab" :class="{ active: streakCfg.activeTab === tab.id }"
+                @click="streakCfg.activeTab = tab.id">{{ tab.label }}</button>
             </div>
-            <button class="btn btn-ghost btn-sm" @click="streakCfg.milestones.push({ days: 0, base_sats: 0 })">+ Přidat milník</button>
-            <label class="form-label" style="margin-top: 1rem">Multiplikátory (avg úkolů/den → faktor)</label>
-            <div class="streak-rows">
-              <div v-for="(m, i) in streakCfg.multipliers" :key="i" class="streak-row-edit">
-                <input v-model.number="m.min_avg" type="number" min="0" step="0.1" class="form-input streak-inp" placeholder="min avg" />
-                <span class="streak-arrow">→</span>
-                <input v-model.number="m.factor" type="number" min="1" step="0.1" class="form-input streak-inp" placeholder="faktor" />
-                <button class="btn btn-danger btn-sm" @click="streakCfg.multipliers.splice(i,1)">✕</button>
+
+            <!-- Milníky -->
+            <template v-if="streakCfg.activeTab === 'milestones'">
+              <p class="section-hint">Počet dní → základní odměna v satoshi</p>
+              <div class="streak-rows">
+                <div v-for="(m, i) in streakCfg.milestones" :key="i" class="streak-row-edit">
+                  <input v-model.number="m.days" type="number" min="1" class="form-input streak-inp" placeholder="dny" />
+                  <span class="streak-arrow">→</span>
+                  <input v-model.number="m.base_sats" type="number" min="1" class="form-input streak-inp" placeholder="sats" />
+                  <button class="btn btn-danger btn-sm" @click="streakCfg.milestones.splice(i,1)">✕</button>
+                </div>
               </div>
-            </div>
-            <button class="btn btn-ghost btn-sm" @click="streakCfg.multipliers.push({ min_avg: 0, factor: 1 })">+ Přidat multiplikátor</button>
+              <button class="btn btn-ghost btn-sm" @click="streakCfg.milestones.push({ days: 0, base_sats: 0 })">+ Přidat milník</button>
+            </template>
+
+            <!-- Multiplikátory -->
+            <template v-if="streakCfg.activeTab === 'multipliers'">
+              <p class="section-hint">Průměrný počet úkolů/den → násobitel odměny</p>
+              <div class="streak-rows">
+                <div v-for="(m, i) in streakCfg.multipliers" :key="i" class="streak-row-edit">
+                  <input v-model.number="m.min_avg" type="number" min="0" step="0.5" class="form-input streak-inp" placeholder="min avg" />
+                  <span class="streak-arrow">→</span>
+                  <input v-model.number="m.factor" type="number" min="1" step="0.1" class="form-input streak-inp" placeholder="faktor" />
+                  <button class="btn btn-danger btn-sm" @click="streakCfg.multipliers.splice(i,1)">✕</button>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-sm" @click="streakCfg.multipliers.push({ min_avg: 0, factor: 1 })">+ Přidat multiplikátor</button>
+            </template>
+
+            <!-- Úrovně / Ranks -->
+            <template v-if="streakCfg.activeTab === 'ranks'">
+              <p class="section-hint">Název a ikona úrovně dle minimálního počtu dní streaku</p>
+              <div class="streak-rows">
+                <div v-for="(r, i) in streakCfg.ranks" :key="i" class="streak-row-edit">
+                  <input v-model.number="r.min_days" type="number" min="1" class="form-input streak-inp" placeholder="dny" title="Min. dní" />
+                  <span class="streak-arrow">dní</span>
+                  <input v-model="r.icon" type="text" class="form-input streak-inp-icon" placeholder="🔥" title="Ikona" />
+                  <input v-model="r.label" type="text" class="form-input streak-inp-label" placeholder="Název úrovně" title="Název" />
+                  <button class="btn btn-danger btn-sm" @click="streakCfg.ranks.splice(i,1)">✕</button>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-sm" @click="streakCfg.ranks.push({ min_days: 1, icon: '🔥', label: '' })">+ Přidat úroveň</button>
+            </template>
+
             <p v-if="streakCfg.error" class="error-msg">{{ streakCfg.error }}</p>
             <div class="modal-actions">
               <button class="btn btn-ghost" @click="streakCfg.show = false">Zrušit</button>
@@ -346,9 +377,10 @@ import {
   getChildren, getBalance, payChild,
   getPayoutHistory, getPayoutStatus, getVoucherQr,
   getRate, parentLogin, setupPin,
-  createChild, updateChild, deactivateChild, deleteChild,
+  createChild, updateChild, deactivateChild, activateChild, deleteChild,
   getAllTasks, createTask, updateTask, deleteTask,
-  getStreakConfig, saveStreakConfig
+  getStreakConfig, saveStreakConfig,
+  getRankLabels, saveRankLabels
 } from '../api.js'
 
 const mode         = ref('login')
@@ -433,7 +465,18 @@ const toast         = ref({ show: false, msg: '', type: 'ok' })
 const childForm     = reactive({ show: false, id: null, name: '', payout_method: 'ln_address', ln_address: '', error: '', saving: false })
 const deleteModal   = reactive({ show: false, child: null, deleting: false, error: '' })
 const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, active: true, error: '', saving: false })
-const streakCfg     = reactive({ show: false, childId: null, childName: '', loading: false, saving: false, milestones: [], multipliers: [], error: '' })
+const streakCfg     = reactive({
+  show: false, childId: null, childName: '', loading: false, saving: false,
+  activeTab: 'milestones',
+  milestones: [], multipliers: [], ranks: [],
+  error: ''
+})
+
+const streakTabs = [
+  { id: 'milestones',  label: 'Milníky' },
+  { id: 'multipliers', label: 'Multiplikátory' },
+  { id: 'ranks',       label: 'Úrovně' },
+]
 
 const dailyLimitOptions  = [{ value:1,label:'1× za den'},{value:2,label:'2× za den'},{value:3,label:'3× za den'},{value:5,label:'5× za den'},{value:0,label:'∞ neomezeno'}]
 const weeklyLimitOptions = [{value:0,label:'– žádný'},{value:1,label:'1× týdně'},{value:2,label:'2× týdně'},{value:3,label:'3× týdně'},{value:5,label:'5× týdně'},{value:7,label:'7× týdně'}]
@@ -459,11 +502,17 @@ async function loadPayoutHistory(child) {
 
 async function openStreakConfig(child) {
   streakCfg.childId = child.id; streakCfg.childName = child.name
-  streakCfg.loading = true; streakCfg.error = ''; streakCfg.show = true
+  streakCfg.loading = true; streakCfg.error = ''
+  streakCfg.activeTab = 'milestones'
+  streakCfg.show = true
   try {
-    const cfg = await getStreakConfig(child.id)
+    const [cfg, rankData] = await Promise.all([
+      getStreakConfig(child.id),
+      getRankLabels(child.id).catch(() => ({ ranks: [] }))
+    ])
     streakCfg.milestones  = cfg.milestones.map(m => ({ days: m.days, base_sats: m.base_sats }))
     streakCfg.multipliers = cfg.multipliers.map(m => ({ min_avg: m.min_avg, factor: m.factor }))
+    streakCfg.ranks       = (rankData.ranks || []).map(r => ({ min_days: r.min_days, icon: r.icon, label: r.label }))
   } catch (e) { streakCfg.error = e.message }
   finally { streakCfg.loading = false }
 }
@@ -471,6 +520,8 @@ async function saveStreakCfg() {
   streakCfg.saving = true; streakCfg.error = ''
   try {
     await saveStreakConfig(streakCfg.childId, { milestones: streakCfg.milestones, multipliers: streakCfg.multipliers })
+    const sorted = [...streakCfg.ranks].sort((a, b) => b.min_days - a.min_days)
+    await saveRankLabels(streakCfg.childId, { ranks: sorted })
     showToast('Streak config uložen ✓', 'ok'); streakCfg.show = false
   } catch (e) { streakCfg.error = e.message }
   finally { streakCfg.saving = false }
@@ -501,6 +552,11 @@ async function saveChild() {
 async function deactivate(child) {
   if (!confirm(`Opravdu deaktivovat ${child.name}?`)) return
   try { await deactivateChild(child.id); showToast(`${child.name} deaktivován`, 'warn'); await loadAll() }
+  catch (e) { showToast(e.message, 'err') }
+}
+async function activate(child) {
+  if (!confirm(`Aktivovat ${child.name}?`)) return
+  try { await activateChild(child.id); showToast(`${child.name} aktivován ✓`, 'ok'); await loadAll() }
   catch (e) { showToast(e.message, 'err') }
 }
 function confirmDelete(child) { deleteModal.child = child; deleteModal.error = ''; deleteModal.deleting = false; deleteModal.show = true }
@@ -622,6 +678,7 @@ function showToast(msg, type = 'ok') {
 
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .section-header h2 { margin: 0; }
+.section-hint { font-size: 0.8rem; color: var(--text-muted); margin: 0 0 0.6rem; }
 .muted  { color: var(--text-muted); font-style: italic; }
 .empty  { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
 .inactive td { opacity: 0.45; }
@@ -659,7 +716,7 @@ function showToast(msg, type = 'ok') {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-md);
 }
-.modal-wide   { max-width: 560px; }
+.modal-wide   { max-width: 580px; }
 .modal-danger { border: 2px solid var(--danger-text); }
 .modal-danger h3 { color: var(--danger-text); }
 
@@ -699,10 +756,32 @@ function showToast(msg, type = 'ok') {
 .limit-badge { font-size: 0.8rem; padding: 0.15rem 0.6rem; border-radius: 9999px; background: var(--limit-day-bg); color: var(--limit-day-txt); font-weight: 500; }
 .limit-badge-week { background: var(--limit-wk-bg); color: var(--limit-wk-txt); }
 
+/* Streak modal tabs */
+.streak-tabs {
+  display: flex; gap: 0.25rem;
+  border-bottom: 2px solid var(--border);
+  margin-bottom: 0.75rem;
+}
+.streak-tab {
+  padding: 0.35rem 0.85rem;
+  border: none; background: none;
+  color: var(--text-muted);
+  font-size: 0.85rem; font-weight: 500;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  border-radius: 4px 4px 0 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+.streak-tab:hover { color: var(--text); }
+.streak-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
 .streak-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
-.streak-row-edit { display: flex; align-items: center; gap: 0.5rem; }
-.streak-inp { flex: 1; min-width: 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; }
-.streak-arrow { color: var(--text-muted); flex-shrink: 0; }
+.streak-row-edit { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.streak-inp       { flex: 1; min-width: 0; max-width: 80px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: center; }
+.streak-inp-icon  { width: 48px; min-width: 0; padding: 0.35rem 0.3rem; font-size: 1rem; text-align: center; }
+.streak-inp-label { flex: 2; min-width: 0; max-width: 160px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: left; }
+.streak-arrow { color: var(--text-muted); flex-shrink: 0; font-size: 0.85rem; }
 
 .btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; transition: opacity 0.15s; }
 .btn-sm { padding: 0.25rem 0.6rem; font-size: 0.8rem; }

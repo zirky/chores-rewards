@@ -100,6 +100,22 @@ MIGRATIONS = [
     "ALTER TABLE streak_bonuses ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
     # v0.9 – tydeni limit ukolu
     "ALTER TABLE tasks ADD COLUMN weekly_limit INTEGER NOT NULL DEFAULT 0",
+    # v1.0 – rolling streak: unique constraint zabranuje duplikatm bonusu
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_streak_bonus
+    ON streak_bonuses (child_id, run_start, streak_days)
+    """,
+    # v1.1 – editovatelne rank labels
+    """
+    CREATE TABLE IF NOT EXISTS streak_rank_labels (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        child_id  INTEGER NOT NULL REFERENCES children(id),
+        min_days  INTEGER NOT NULL,
+        label     TEXT    NOT NULL,
+        icon      TEXT    NOT NULL DEFAULT '',
+        UNIQUE(child_id, min_days)
+    )
+    """,
 ]
 
 
