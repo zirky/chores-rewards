@@ -806,15 +806,16 @@ function showToast(msg, type = 'ok') {
 /* Emoji picker */
 .emoji-wrap { position: relative; }
 .emoji-btn {
-  width: 3rem; height: 2.1rem;
-  font-size: 1.25rem; line-height: 1;
+  width: 3.2rem; height: 2.8rem;
+  font-size: 1.5rem; line-height: 1;
   text-align: center;
   background: var(--input-bg);
   border: 2px solid var(--input-border);
   border-radius: 8px;
   cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  padding: 0;
+  padding: 0.2rem;
+  overflow: hidden;
 }
 .emoji-btn:hover { border-color: var(--accent); }
 .emoji-picker {
