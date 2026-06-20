@@ -50,22 +50,31 @@
           min="1"
           placeholder="Dní"
           class="input-days"
-          title="Minimální počet dní"
         />
         <span>dní</span>
-        <input
-          type="text"
-          v-model="r.icon"
-          placeholder="🔥"
-          class="input-icon"
-          title="Emoji / ikona"
-        />
+        <!-- Emoji picker trigger -->
+        <div class="emoji-wrap">
+          <button
+            type="button"
+            class="emoji-btn"
+            :title="'Vybrat ikonu'"
+            @click="togglePicker(i)"
+          >{{ r.icon || '🔥' }}</button>
+          <div v-if="pickerOpen === i" class="emoji-picker">
+            <button
+              v-for="e in EMOJI_LIST"
+              :key="e"
+              type="button"
+              class="emoji-option"
+              @click="pickEmoji(i, e)"
+            >{{ e }}</button>
+          </div>
+        </div>
         <input
           type="text"
           v-model="r.label"
           placeholder="Název úrovně"
           class="input-label"
-          title="Název"
         />
         <button class="btn-remove" @click="ranks.splice(i, 1)" title="Odebrat">×</button>
       </div>
@@ -98,7 +107,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import {
   getStreakConfig, saveStreakConfig,
   getStreakBonuses, approveStreakBonus,
@@ -111,12 +120,19 @@ const props = defineProps({
 })
 defineEmits(['close'])
 
+const EMOJI_LIST = [
+  '🔥','🔥🔥','🔥🔥🔥','⚡','☄️','🌋','🏆','💎','🥋','🎯',
+  '🚀','💪','🦁','🐉','👑','🌟','⭐','🎖️','🏅','🤩',
+  '💯','🔑','🗡️','🛡️','⚔️','🧠','👊','🥇','🥈','🥉',
+]
+
 const tabs = [
   { id: 'milestones',  label: 'Milníky' },
   { id: 'multipliers', label: 'Multiplikátory' },
   { id: 'ranks',       label: 'Úrovně' },
 ]
 const activeTab  = ref('milestones')
+const pickerOpen = ref(null)
 
 const milestones  = ref([])
 const multipliers = ref([])
@@ -125,7 +141,21 @@ const bonuses     = ref([])
 const saving      = ref(false)
 const saved       = ref(false)
 
+function togglePicker(i) {
+  pickerOpen.value = pickerOpen.value === i ? null : i
+}
+
+function pickEmoji(i, emoji) {
+  ranks.value[i].icon = emoji
+  pickerOpen.value = null
+}
+
+function closePicker(e) {
+  if (!e.target.closest('.emoji-wrap')) pickerOpen.value = null
+}
+
 onMounted(async () => {
+  document.addEventListener('click', closePicker)
   try {
     const cfg = await getStreakConfig(props.childId)
     milestones.value  = cfg.milestones
@@ -140,6 +170,10 @@ onMounted(async () => {
   } catch {}
 })
 
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closePicker)
+})
+
 async function save() {
   saving.value = true
   try {
@@ -147,7 +181,6 @@ async function save() {
       milestones:  milestones.value,
       multipliers: multipliers.value,
     })
-    // Uloz ranks zvlast (jiny endpoint)
     const sorted = [...ranks.value].sort((a, b) => b.min_days - a.min_days)
     await saveRankLabels(props.childId, { ranks: sorted })
     saved.value = true
@@ -221,8 +254,57 @@ input[type="text"] {
 }
 input[type="number"] { width: 68px; }
 .input-days  { width: 60px; }
-.input-icon  { width: 50px; font-size: 1rem; text-align: center; }
-.input-label { width: 140px; text-align: left; }
+.input-label { width: 150px; text-align: left; font-size: 0.88rem; }
+
+/* Emoji picker */
+.emoji-wrap { position: relative; }
+.emoji-btn {
+  width: 3rem;
+  height: 2.1rem;
+  font-size: 1.25rem;
+  line-height: 1;
+  text-align: center;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.emoji-btn:hover { border-color: #e94560; }
+
+.emoji-picker {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 100;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 0.2rem;
+  width: 280px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+}
+.emoji-option {
+  font-size: 1.1rem;
+  width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+.emoji-option:hover { background: #333; }
 
 .btn-remove {
   background: none; border: none; cursor: pointer;
