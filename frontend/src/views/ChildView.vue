@@ -1,22 +1,17 @@
 <template>
   <div>
-    <!-- PROFIL HEADER s level counts badge -->
+    <!-- PROFIL HEADER -->
     <div class="card child-header">
       <div class="child-header-main">
         <div>
           <h2>👋 Ahoj, {{ childName }}!</h2>
           <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
         </div>
-        <div class="level-counts-badge" v-if="levelCounts && levelCounts.length">
-          <div class="lcb-title">TENTO MĚSÍC</div>
-          <div class="lcb-chips">
-            <template v-for="(lvl, i) in levelCounts" :key="lvl.label">
-              <span
-                class="lcb-chip"
-                :class="lvl.count > 0 ? 'lcb-chip--active' : 'lcb-chip--empty'"
-              >{{ lvl.label }} {{ lvl.count > 0 ? lvl.count + '×' : '–' }}</span>
-              <span v-if="i < levelCounts.length - 1" class="lcb-sep">|</span>
-            </template>
+        <div class="best-level-badge" v-if="bestLevel">
+          <div class="blb-title">MAX. ÚROVEŇ</div>
+          <div class="blb-value">
+            <span class="blb-icon">{{ bestLevel.icon }}</span>
+            <span class="blb-label">{{ bestLevel.label }}</span>
           </div>
         </div>
       </div>
@@ -151,6 +146,15 @@ const simError       = ref(null)
 
 const { levelCounts, load: loadStreak } = useStreak(props.childId)
 
+// Nejvyšší dosažená úroveň — poslední položka v level_counts s count > 0
+const bestLevel = computed(() => {
+  if (!levelCounts.value?.length) return null
+  // level_counts je seřazeno Zahájek → Chuck Norris (vzestupně)
+  // hledáme poslední (nejvyšší) s count > 0
+  const active = levelCounts.value.filter(l => l.count > 0)
+  return active.length ? active[active.length - 1] : null
+})
+
 onMounted(async () => {
   await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
   loading.value = false
@@ -214,40 +218,33 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
   flex-wrap: wrap;
 }
 
-/* Level counts badge */
-.level-counts-badge {
+/* Best level badge */
+.best-level-badge {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.3rem;
   padding: 0.5rem 0.9rem;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface-2);
+  min-width: 140px;
+  text-align: center;
 }
-.lcb-title {
+.blb-title {
   font-size: 0.62rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
   font-weight: 700;
 }
-.lcb-chips {
+.blb-value {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.3rem;
+  justify-content: center;
+  gap: 0.4rem;
 }
-.lcb-chip {
-  font-size: 0.82rem;
-  white-space: nowrap;
-}
-.lcb-chip--active { color: var(--text); font-weight: 600; }
-.lcb-chip--empty  { color: var(--text-muted); }
-.lcb-sep {
-  color: var(--text-faint);
-  font-size: 0.75rem;
-  user-select: none;
-}
+.blb-icon  { font-size: 1.2rem; line-height: 1; }
+.blb-label { font-size: 0.95rem; font-weight: 700; color: var(--text); }
 
 .muted { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--text-muted); }
