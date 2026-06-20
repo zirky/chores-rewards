@@ -3,6 +3,7 @@
     <!-- Header -->
     <div class="streak-header">
       <span class="streak-title">HERNÍ STREAK</span>
+      <button class="theme-toggle" @click="$emit('toggle-theme')" aria-label="Přepnout motiv">🌙</button>
     </div>
 
     <!-- Hero row: flame + count + rank -->
@@ -14,7 +15,7 @@
       </div>
       <div class="streak-rank">
         <span class="rank-badge">{{ rank.icon }} {{ rank.label }}</span>
-        <span v-if="nextMilestone" class="rank-hint">Další bonus za<br><strong>{{ nextMilestone.days - streak }} dní</strong><br><span class="sats-hint">~{{ bonusPreview }} sats</span></span>
+        <span v-if="nextRankLabel" class="rank-hint">Další: {{ nextRankLabel }}</span>
       </div>
     </div>
 
@@ -24,7 +25,6 @@
       <div class="days-grid">
         <div v-for="d in daysData" :key="d.date" class="day-col">
           <div class="day-bar-wrap">
-            <!-- stacked: approved bottom, pending top -->
             <div class="day-bar-stack">
               <div
                 v-if="d.pending > 0"
@@ -49,6 +49,22 @@
       </div>
     </div>
 
+    <!-- 3 stat boxes -->
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-val teal">{{ todayDone }}</div>
+        <div class="stat-lbl">Dnes hotovo</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val gold">{{ todayPending }}</div>
+        <div class="stat-lbl">Čeká<br>schválení</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val orange">{{ monthRuns }}</div>
+        <div class="stat-lbl">Aktivních<br>běhů</div>
+      </div>
+    </div>
+
     <!-- Milestone progress -->
     <div v-if="nextMilestone" class="milestone-section">
       <div class="milestone-header">
@@ -65,34 +81,36 @@
     </div>
     <div v-else class="milestone-max">🏆 Maximální milestone dosažen!</div>
 
-    <!-- Pending bonuses -->
-    <div v-if="pendingBonuses.length" class="pending-bonuses">
-      <div v-for="b in pendingBonuses" :key="b.id" class="bonus-badge">
-        ⏳ Streak bonus {{ b.sats }} sats čeká na výplatu
-      </div>
+    <!-- Estimated bonus -->
+    <div v-if="bonusPreview > 0" class="bonus-row">
+      <span class="bonus-label">⚡ Odhadovaný bonus</span>
+      <span class="bonus-val">{{ bonusPreview }} sats</span>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { getStreakStatus, getStreakBonuses } from '../api.js'
+import { getStreakStatus } from '../api.js'
 
 const props = defineProps({
   childId: { type: Number, required: true },
   demo:    { type: Boolean, default: false }
 })
 
-const streak         = ref(0)
-const rank           = ref({ icon: '💤', label: 'Žádný streak' })
-const nextMilestone  = ref(null)
-const bonusPreview   = ref(0)
-const daysData       = ref([])
-const pendingBonuses = ref([])
+defineEmits(['toggle-theme'])
+defineExpose({ reload })
+
+const streak        = ref(0)
+const rank          = ref({ icon: '💤', label: 'Žádný streak' })
+const nextMilestone = ref(null)
+const bonusPreview  = ref(0)
+const daysData      = ref([])
+const monthRuns     = ref(0)
 
 const todayStr = new Date().toISOString().slice(0, 10)
 
-onMounted(async () => {
+async function reload() {
   try {
     const data = await getStreakStatus(props.childId, props.demo)
     streak.value        = data.current_streak
@@ -100,13 +118,16 @@ onMounted(async () => {
     nextMilestone.value = data.next_milestone
     bonusPreview.value  = data.bonus_preview || 0
     daysData.value      = data.days_data || []
+    monthRuns.value     = data.month_runs || 0
   } catch {}
+}
 
-  try {
-    const bonuses = await getStreakBonuses(props.childId)
-    pendingBonuses.value = bonuses.filter(b => b.status === 'pending')
-  } catch {}
-})
+onMounted(reload)
+
+// Today's stats from days_data
+const todayData = computed(() => daysData.value.find(d => d.date === todayStr) || { count: 0, pending: 0 })
+const todayDone    = computed(() => todayData.value.count || 0)
+const todayPending = computed(() => todayData.value.pending || 0)
 
 const progressPct = computed(() => {
   if (!nextMilestone.value) return 100
@@ -120,6 +141,13 @@ const streakLabel = computed(() => {
   return 'dní v řadě'
 })
 
+// Derive next rank label from rank.label sequence
+const RANK_SEQUENCE = ['Začátečník', 'Průzkumník', 'Nadšenec', 'Pilný', 'Mistr', 'Legenda']
+const nextRankLabel = computed(() => {
+  const idx = RANK_SEQUENCE.indexOf(rank.value.label)
+  return idx >= 0 && idx < RANK_SEQUENCE.length - 1 ? RANK_SEQUENCE[idx + 1] : null
+})
+
 const maxCount = computed(() => {
   const all = daysData.value.map(d => (d.count || 0) + (d.pending || 0))
   return Math.max(...all, 1)
@@ -129,9 +157,7 @@ function barHeight(count) {
   return Math.max(8, Math.round((count / maxCount.value) * 52))
 }
 
-function isToday(dateStr) {
-  return dateStr === todayStr
-}
+function isToday(dateStr) { return dateStr === todayStr }
 
 const DAY_NAMES = ['Ne', 'Po', 'Út', 'St', 'Čt', 'Pá', 'So']
 function dayName(dateStr) {
@@ -160,6 +186,9 @@ function dayName(dateStr) {
 
 /* Header */
 .streak-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   margin-bottom: 1rem;
 }
 .streak-title {
@@ -169,6 +198,18 @@ function dayName(dateStr) {
   color: #797876;
   text-transform: uppercase;
 }
+.theme-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  color: #797876;
+  padding: 0;
+  line-height: 1;
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.theme-toggle:hover { opacity: 1; }
 
 /* Hero */
 .streak-hero {
@@ -218,23 +259,17 @@ function dayName(dateStr) {
   font-weight: 700;
   color: #e8af34;
   background: rgba(232,175,52,0.12);
+  border: 1px solid rgba(232,175,52,0.25);
   border-radius: 999px;
-  padding: 0.2rem 0.65rem;
+  padding: 0.25rem 0.75rem;
 }
 .rank-hint {
   font-size: 0.72rem;
   color: #797876;
-  line-height: 1.4;
-}
-.sats-hint {
-  color: #e8af34;
-  font-weight: 600;
 }
 
 /* Days grid */
-.days-section {
-  margin-bottom: 1.25rem;
-}
+.days-section { margin-bottom: 1.25rem; }
 .days-label {
   font-size: 0.7rem;
   font-weight: 600;
@@ -248,7 +283,7 @@ function dayName(dateStr) {
   grid-template-columns: repeat(7, 1fr);
   gap: 6px;
   align-items: end;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.4rem;
 }
 .day-col {
   display: flex;
@@ -267,7 +302,6 @@ function dayName(dateStr) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0;
 }
 .day-bar {
   width: 100%;
@@ -314,8 +348,38 @@ function dayName(dateStr) {
 .legend-dot.done    { background: #4f98a3; }
 .legend-dot.pending { background: rgba(232,175,52,0.55); }
 
+/* Stat boxes */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+.stat-box {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 12px;
+  padding: 0.75rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.stat-val {
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.stat-val.teal   { color: #4f98a3; }
+.stat-val.gold   { color: #e8af34; }
+.stat-val.orange { color: #fdab43; }
+.stat-lbl {
+  font-size: 0.72rem;
+  color: #797876;
+  line-height: 1.3;
+}
+
 /* Milestone */
-.milestone-section { margin-bottom: 1rem; }
+.milestone-section { margin-bottom: 0.75rem; }
 .milestone-header {
   display: flex;
   justify-content: space-between;
@@ -356,17 +420,26 @@ function dayName(dateStr) {
 .milestone-max {
   font-size: 0.9rem;
   color: #e8af34;
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 }
 
-/* Pending bonuses */
-.pending-bonuses { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.5rem; }
-.bonus-badge {
-  background: rgba(232,175,52,0.1);
-  border: 1px solid rgba(232,175,52,0.3);
-  border-radius: 8px;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.78rem;
-  color: #e8af34;
+/* Bonus row */
+.bonus-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 0.65rem 1rem;
+  margin-top: 0.25rem;
+}
+.bonus-label {
+  font-size: 0.82rem;
+  color: #797876;
+}
+.bonus-val {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: #4f98a3;
 }
 </style>
