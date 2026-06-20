@@ -95,13 +95,13 @@ async function submit(taskId) {
   align-items: center;
   padding: 0.75rem 1rem;
   border-radius: 10px;
-  background: #fafafa;
-  border: 1px solid #eee;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   gap: 0.5rem;
 }
 .chore-info { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
-.chore-name   { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chore-reward { color: #e94560; font-size: 0.82rem; }
+.chore-name   { font-weight: 600; font-size: 0.95rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chore-reward { color: var(--accent); font-size: 0.82rem; }
 .btn {
   padding: 0.4rem 0.9rem;
   border: none;
@@ -115,6 +115,6 @@ async function submit(taskId) {
 }
 .btn:hover:not(:disabled) { opacity: 0.85; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary { background: #e94560; color: white; }
+.btn-primary { background: var(--accent); color: white; }
 .btn-success { background: #28a745 !important; }
 </style>
