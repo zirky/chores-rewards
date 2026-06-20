@@ -274,12 +274,13 @@
         <div v-if="pending.length === 0" class="empty">Vše schváleno ✓</div>
         <div v-else class="table-scroll table-scroll-sm">
           <table class="table">
-            <thead><tr><th>Dítě</th><th>Úkol</th><th>Odměna</th><th>Akce</th></tr></thead>
+            <thead><tr><th>Dítě</th><th>Úkol</th><th>Odměna</th><th>Splněno</th><th>Akce</th></tr></thead>
             <tbody>
               <tr v-for="c in pending" :key="c.id">
                 <td>{{ c.child_name || childName(c.child_id) }}</td>
                 <td>{{ c.task_title }}</td>
                 <td>{{ c.reward_czk }} CZK</td>
+                <td class="submitted-date">{{ fmtDateTime(c.submitted_at) }}</td>
                 <td class="actions">
                   <button class="btn btn-success" @click="approve(c)">✓ Schválit</button>
                   <button class="btn btn-danger"  @click="reject(c)">✕ Zamítnout</button>
@@ -640,6 +641,12 @@ async function removeTask(task) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function childName(id) { return children.value.find(c => c.id === id)?.name || `#${id}` }
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–' }
+function fmtDateTime(dt) {
+  if (!dt) return '–'
+  const d = new Date(dt)
+  return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    + ' ' + d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })
+}
 function statusLabel(s) { return { open: 'Otevřeno', paid: 'Zaplaceno', failed: 'Chyba' }[s] || s }
 
 async function approve(c) {
@@ -735,6 +742,7 @@ function showToast(msg, type = 'ok') {
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; }
 .table td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.submitted-date { font-size: 0.85rem; color: #555; white-space: nowrap; }
 .child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid #f0f0f0; }
 .child-payout-row:last-child { border-bottom: none; }
 .child-info { display: flex; flex-direction: column; gap: 0.2rem; }
