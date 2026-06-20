@@ -1,8 +1,31 @@
 <template>
   <div>
+    <!-- PROFIL HEADER s best level badge -->
     <div class="card child-header">
-      <h2>👋 Ahoj, {{ childName }}!</h2>
-      <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
+      <div class="child-header-main">
+        <div>
+          <h2>👋 Ahoj, {{ childName }}!</h2>
+          <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
+        </div>
+        <div class="best-level-badge" :class="bestLevel ? 'best-level-badge--active' : 'best-level-badge--empty'">
+          <template v-if="bestLevel">
+            <span class="blb-icon">{{ bestLevel.icon }}</span>
+            <div class="blb-info">
+              <span class="blb-title">Nejlepší tento měsíc</span>
+              <span class="blb-label">{{ bestLevel.label }}</span>
+              <span class="blb-count" v-if="bestCount">{{ bestCount }}× dokončeno</span>
+            </div>
+          </template>
+          <template v-else>
+            <span class="blb-icon blb-icon--empty">🏅</span>
+            <div class="blb-info">
+              <span class="blb-title">Nejlepší tento měsíc</span>
+              <span class="blb-label blb-label--empty">Zatím žádná řada</span>
+              <span class="blb-hint">Splň 3 dny v řadě!</span>
+            </div>
+          </template>
+        </div>
+      </div>
     </div>
 
     <div class="card rate-card">
@@ -112,6 +135,7 @@
 import { ref, computed, onMounted } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
 import StreakWidget from '../components/StreakWidget.vue'
+import { useStreak } from '../composables/useStreak.js'
 import { getTasks, getHistory, getRate } from '../api.js'
 
 const props = defineProps({
@@ -131,8 +155,11 @@ const simLoading     = ref(false)
 const simResult      = ref(null)
 const simError       = ref(null)
 
+// bestLevel/bestCount pro header badge — čteme přímo ze streaku
+const { bestLevel, bestCount, load: loadStreak } = useStreak(props.childId)
+
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadHistory(), loadRate()])
+  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
   loading.value = false
 })
 
@@ -159,6 +186,7 @@ async function runSimulation() {
     }
     simResult.value = await res.json()
     if (streakRef.value?.reload) streakRef.value.reload()
+    await loadStreak()
   } catch (e) {
     simError.value = e.message
   } finally {
@@ -169,6 +197,7 @@ async function runSimulation() {
 async function onSubmitted() {
   await loadHistory()
   if (streakRef.value?.reload) streakRef.value.reload()
+  await loadStreak()
 }
 
 function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' }
@@ -183,6 +212,43 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 <style scoped>
 .child-header h2   { font-size: 1.6rem; margin-bottom: 0.25rem; }
 .child-header .subtitle { color: var(--text-muted); font-size: 0.95rem; }
+
+.child-header-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+/* Best level badge */
+.best-level-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  min-width: 180px;
+  transition: all .2s;
+}
+.best-level-badge--active {
+  background: rgba(249,168,37,.08);
+  border-color: rgba(249,168,37,.35);
+}
+.best-level-badge--empty {
+  background: var(--surface-2);
+  opacity: 0.7;
+}
+.blb-icon { font-size: 1.8rem; line-height: 1; }
+.blb-icon--empty { filter: grayscale(1) opacity(.4); }
+.blb-info { display: flex; flex-direction: column; gap: 0.1rem; }
+.blb-title { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); font-weight: 700; }
+.blb-label { font-size: 0.9rem; font-weight: 700; color: var(--text); }
+.blb-label--empty { color: var(--text-muted); font-weight: 600; }
+.blb-count { font-size: 0.75rem; color: var(--text-muted); }
+.blb-hint  { font-size: 0.72rem; color: var(--accent); }
+
 .muted { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--text-muted); }
 .empty-icon  { font-size: 2.5rem; }

@@ -11,6 +11,8 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
   const bonusPreview  = ref(0)
   const daysData      = ref([])
   const monthRuns     = ref(0)
+  const bestLevel     = ref(null)   // { icon, label } | null
+  const bestCount     = ref(null)   // počet dosažených milníků tento měsíc | null
   const loading       = ref(false)
   const error         = ref(null)
 
@@ -66,6 +68,8 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
       bonusPreview.value  = data.bonus_preview         ?? 0
       daysData.value      = data.days_data             ?? []
       monthRuns.value     = data.month_runs            ?? 0
+      bestLevel.value     = data.best_level            ?? null
+      bestCount.value     = data.best_count            ?? null
     } catch (e) {
       error.value = e.message
     } finally {
@@ -89,7 +93,8 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
   return {
     // state
     streak, rank, nextMilestone, bonusPreview,
-    daysData, monthRuns, loading, error,
+    daysData, monthRuns, bestLevel, bestCount,
+    loading, error,
     // computed
     todayDone, todayPending, progressPct,
     streakLabel, nextRankLabel, maxCount,

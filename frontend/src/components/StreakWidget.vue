@@ -1,86 +1,86 @@
 <template>
-  <div class="streak-card">
-    <!-- Header -->
-    <div class="streak-header">
-      <span class="streak-title">HERNÍ STREAK</span>
-      <button class="theme-toggle" @click="$emit('toggle-theme')" aria-label="Přepnout motiv">🌙</button>
+  <div class="streak-widget" v-if="!loading">
+    <!-- header -->
+    <div class="sw-header">
+      <span class="sw-label">HERNÍ STREAK</span>
     </div>
 
-    <!-- Hero row: flame + count + rank -->
-    <div class="streak-hero">
-      <div class="streak-flame">🔥</div>
-      <div class="streak-numbers">
-        <div class="streak-count">{{ streak }}</div>
-        <div class="streak-label">{{ streakLabel }}</div>
+    <!-- flame + count -->
+    <div class="sw-main">
+      <div class="sw-flame" :class="{ 'sw-flame--active': streak > 0 }">
+        <span class="flame-emoji">🔥</span>
       </div>
-      <div class="streak-rank">
-        <span class="rank-badge">{{ rank.icon }} {{ rank.label }}</span>
-        <span v-if="nextRankLabel" class="rank-hint">Další: {{ nextRankLabel }}</span>
+      <div class="sw-count">
+        <span class="sw-number">{{ streak }}</span>
+        <span class="sw-unit">{{ streakLabel }}</span>
+      </div>
+      <div class="sw-rank" v-if="streak > 0">
+        <span class="sw-rank-badge">{{ rank.icon }} {{ rank.icon }} {{ rank.label }}</span>
+        <span class="sw-rank-next" v-if="nextRankLabel">Další: {{ nextRankLabel }}</span>
       </div>
     </div>
 
-    <!-- 7-day bar chart -->
-    <div class="days-section">
-      <div class="days-label">POSLEDNÍCH 7 DNÍ</div>
-      <div class="days-grid">
-        <div v-for="d in daysData" :key="d.date" class="day-col">
-          <div class="day-bar-wrap">
-            <div class="day-bar-stack">
-              <div
-                v-if="d.pending > 0"
-                class="day-bar pending"
-                :style="{ height: barHeight(d.pending) + 'px' }"
-              ></div>
-              <div
-                class="day-bar"
-                :class="d.count > 0 ? (isToday(d.date) ? 'today' : 'done') : 'empty'"
-                :style="{ height: d.count > 0 ? barHeight(d.count) + 'px' : '6px' }"
-              ></div>
-            </div>
+    <!-- 7-day bars -->
+    <div class="sw-bars-section">
+      <div class="sw-bars-label">POSLEDNÍCH 7 DNÍ</div>
+      <div class="sw-bars">
+        <div
+          v-for="d in daysData"
+          :key="d.date"
+          class="sw-bar-col"
+          :class="{ 'sw-bar-col--today': isToday(d.date) }"
+        >
+          <div class="sw-bar-wrap">
+            <div
+              class="sw-bar sw-bar--approved"
+              :style="{ height: barHeight(d.count) + 'px' }"
+            ></div>
+            <div
+              class="sw-bar sw-bar--pending"
+              :style="{ height: barHeight(d.pending) + 'px' }"
+              v-if="d.pending > 0"
+            ></div>
           </div>
-          <div class="day-dot" :class="{ active: isToday(d.date) }"></div>
-          <div class="day-name" :class="{ today: isToday(d.date) }">{{ dayName(d.date) }}</div>
+          <span class="sw-bar-day">{{ dayName(d.date) }}</span>
         </div>
       </div>
-      <!-- Legend -->
-      <div class="legend">
-        <span class="legend-item"><span class="legend-dot done"></span> Schváleno</span>
-        <span class="legend-item"><span class="legend-dot pending"></span> Čeká na schválení</span>
+      <div class="sw-legend">
+        <span class="sw-legend-dot sw-legend-dot--approved"></span> Schváleno
+        <span class="sw-legend-dot sw-legend-dot--pending"></span> Čeká na schválení
       </div>
     </div>
 
-    <!-- 2 stat boxes -->
-    <div class="stats-grid">
-      <div class="stat-box">
-        <div class="stat-val teal">{{ todayDone }}</div>
-        <div class="stat-lbl">Dnes hotovo</div>
+    <!-- stats -->
+    <div class="sw-stats">
+      <div class="sw-stat">
+        <span class="sw-stat-val">{{ todayDone }}</span>
+        <span class="sw-stat-lbl">Dnes hotovo</span>
       </div>
-      <div class="stat-box">
-        <div class="stat-val gold">{{ todayPending }}</div>
-        <div class="stat-lbl">Čeká<br>schválení</div>
+      <div class="sw-stat">
+        <span class="sw-stat-val">{{ todayPending }}</span>
+        <span class="sw-stat-lbl">Čeká<br>schválení</span>
       </div>
     </div>
 
-    <!-- Milestone progress -->
-    <div v-if="nextMilestone" class="milestone-section">
-      <div class="milestone-header">
-        <span class="milestone-title">DALŠÍ MILESTONE</span>
-        <span class="milestone-reward">⚡ {{ nextMilestone.base_sats }} sats za {{ nextMilestone.days }} dny</span>
+    <!-- milestone progress -->
+    <div class="sw-milestone" v-if="nextMilestone">
+      <div class="sw-milestone-header">
+        <span class="sw-milestone-title">DALŠÍ MILESTONE</span>
+        <span class="sw-milestone-reward">⚡ {{ nextMilestone.base_sats }} sats za {{ nextMilestone.days }} dny</span>
       </div>
-      <div class="progress-track">
-        <div class="progress-fill" :style="{ width: progressPct + '%' }"></div>
+      <div class="sw-progress-bar">
+        <div class="sw-progress-fill" :style="{ width: progressPct + '%' }"></div>
       </div>
-      <div class="milestone-meta">
+      <div class="sw-milestone-meta">
         <span>{{ streak }} / {{ nextMilestone.days }} dní</span>
-        <span>{{ nextMilestone.days - streak }} dny zbývají</span>
+        <span>{{ Math.max(0, nextMilestone.days - streak) }} dny zbývají</span>
       </div>
     </div>
-    <div v-else class="milestone-max">🏆 Maximální milestone dosažen!</div>
 
-    <!-- Estimated bonus -->
-    <div v-if="bonusPreview > 0" class="bonus-row">
-      <span class="bonus-label">⚡ Odhadovaný bonus</span>
-      <span class="bonus-val">{{ bonusPreview }} sats</span>
+    <!-- bonus preview -->
+    <div class="sw-bonus" v-if="bonusPreview > 0">
+      <span class="sw-bonus-label">⚡ Odhadovaný bonus</span>
+      <span class="sw-bonus-val">{{ bonusPreview }} sats</span>
     </div>
   </div>
 </template>
@@ -90,300 +90,166 @@ import { onMounted, onUnmounted } from 'vue'
 import { useStreak } from '../composables/useStreak.js'
 
 const props = defineProps({
-  childId: { type: Number, required: true },
-  demo:    { type: Boolean, default: false }
+  childId: { type: Number, required: true }
 })
 
-defineEmits(['toggle-theme'])
-
 const {
-  streak, rank, nextMilestone, bonusPreview, daysData,
+  streak, rank, nextMilestone, bonusPreview,
+  daysData, loading,
   todayDone, todayPending, progressPct,
   streakLabel, nextRankLabel,
   barHeight, isToday, dayName,
   load, reload, startAutoRefresh, stopAutoRefresh,
-} = useStreak(props.childId, { demo: props.demo })
-
-defineExpose({ reload })
+} = useStreak(props.childId)
 
 onMounted(() => { load(); startAutoRefresh() })
-onUnmounted(stopAutoRefresh)
+onUnmounted(() => stopAutoRefresh())
+
+defineExpose({ reload })
 </script>
 
 <style scoped>
-.streak-card {
-  background: linear-gradient(145deg, var(--streak-bg-from), var(--streak-bg-to));
-  border: 1px solid var(--streak-border);
+.streak-widget {
+  background: var(--streak-bg, var(--surface));
+  border: 1px solid var(--streak-border, var(--border));
   border-radius: 16px;
   padding: 1.25rem 1.5rem;
-  color: var(--streak-text);
   margin-bottom: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
   position: relative;
   overflow: hidden;
 }
-.streak-card::before {
+.streak-widget::before {
   content: '';
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--streak-teal), var(--streak-gold));
+  background: linear-gradient(90deg, var(--streak-accent1, #4ecdc4), var(--streak-accent2, #f9a825));
 }
-
-/* Header */
-.streak-header {
+.sw-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1rem;
 }
-.streak-title {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--streak-muted);
+.sw-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--streak-muted, var(--text-muted));
   text-transform: uppercase;
 }
-.theme-toggle {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: 1rem;
-  color: var(--streak-muted);
-  padding: 0;
-  line-height: 1;
-  opacity: 0.6;
-  transition: opacity 0.2s;
-}
-.theme-toggle:hover { opacity: 1; }
-
-/* Hero */
-.streak-hero {
+.sw-main {
   display: flex;
   align-items: center;
   gap: 1rem;
-  margin-bottom: 1.25rem;
 }
-.streak-flame {
-  font-size: 2.8rem;
-  line-height: 1;
-  animation: flicker 2.4s ease-in-out infinite;
-  filter: drop-shadow(0 0 10px var(--streak-flame-glow));
-}
-@keyframes flicker {
-  0%,100% { transform: scale(1) rotate(-1deg); }
-  50%      { transform: scale(1.06) rotate(1deg); }
-}
-.streak-numbers {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.streak-count {
-  font-size: 2.5rem;
-  font-weight: 800;
-  line-height: 1;
-  background: linear-gradient(135deg, var(--streak-gold), var(--streak-gold-light));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-.streak-label {
-  font-size: 0.8rem;
-  color: var(--streak-muted);
-}
-.streak-rank {
-  margin-left: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  text-align: right;
-}
-.rank-badge {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--streak-gold);
-  background: var(--streak-gold-bg);
-  border: 1px solid var(--streak-gold-border);
-  border-radius: 999px;
+.sw-flame { font-size: 2.5rem; line-height: 1; filter: grayscale(1) opacity(.3); transition: filter .3s; }
+.sw-flame--active { filter: none; }
+.sw-count { display: flex; flex-direction: column; }
+.sw-number { font-size: 2.4rem; font-weight: 800; color: var(--streak-text, var(--text)); line-height: 1; }
+.sw-unit   { font-size: 0.8rem; color: var(--streak-muted, var(--text-muted)); }
+.sw-rank   { margin-left: auto; text-align: right; }
+.sw-rank-badge {
+  display: inline-block;
+  background: var(--streak-rank-bg, rgba(249,168,37,.15));
+  color: var(--streak-rank-text, #f9a825);
+  border: 1px solid var(--streak-rank-border, rgba(249,168,37,.3));
+  border-radius: 9999px;
   padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 700;
 }
-.rank-hint {
-  font-size: 0.72rem;
-  color: var(--streak-muted);
-}
+.sw-rank-next { display: block; font-size: 0.72rem; color: var(--streak-muted, var(--text-muted)); margin-top: 0.25rem; }
 
-/* Days grid */
-.days-section { margin-bottom: 1.25rem; }
-.days-label {
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--streak-muted);
-  text-transform: uppercase;
-  margin-bottom: 0.5rem;
-}
-.days-grid {
+.sw-bars-section { display: flex; flex-direction: column; gap: 0.5rem; }
+.sw-bars-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; color: var(--streak-muted, var(--text-muted)); text-transform: uppercase; }
+.sw-bars {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  align-items: end;
-  margin-bottom: 0.4rem;
+  gap: 4px;
+  align-items: flex-end;
+  height: 68px;
 }
-.day-col {
+.sw-bar-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 100%;
 }
-.day-bar-wrap {
-  height: 60px;
-  display: flex;
-  align-items: flex-end;
-  width: 100%;
-}
-.day-bar-stack {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-}
-.day-bar {
+.sw-bar-wrap { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; width: 100%; }
+.sw-bar {
   width: 100%;
   border-radius: 3px 3px 0 0;
   min-height: 4px;
-  transition: height 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: height .3s ease;
 }
-.day-bar.done    { background: var(--streak-teal); }
-.day-bar.today   {
-  background: linear-gradient(180deg, var(--streak-gold), var(--streak-teal));
-  box-shadow: 0 0 8px var(--streak-teal-glow);
-}
-.day-bar.pending { background: var(--streak-pending-bar); }
-.day-bar.empty   { background: var(--streak-empty-bar); border-radius: 3px; }
-.day-dot {
-  width: 5px; height: 5px;
-  border-radius: 50%;
-  background: var(--streak-teal);
-  opacity: 0;
-}
-.day-dot.active { opacity: 1; }
-.day-name {
+.sw-bar--approved { background: var(--streak-bar, #4ecdc4); }
+.sw-bar--pending  { background: var(--streak-pending, #f9a825); }
+.sw-bar-col--today .sw-bar--approved { background: var(--streak-bar-today, #26a69a); }
+.sw-bar-day {
   font-size: 0.65rem;
-  color: var(--streak-faint);
-  text-transform: uppercase;
+  color: var(--streak-muted, var(--text-muted));
+  white-space: nowrap;
 }
-.day-name.today { color: var(--streak-teal); font-weight: 700; }
-.legend {
-  display: flex;
-  gap: 1rem;
-  margin-top: 0.4rem;
-}
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.7rem;
-  color: var(--streak-muted);
-}
-.legend-dot {
-  width: 8px; height: 8px;
-  border-radius: 2px;
-}
-.legend-dot.done    { background: var(--streak-teal); }
-.legend-dot.pending { background: var(--streak-pending-bar); }
+.sw-bar-col--today .sw-bar-day { color: var(--streak-bar, #4ecdc4); font-weight: 700; }
 
-/* Stat boxes */
-.stats-grid {
+.sw-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.72rem; color: var(--streak-muted, var(--text-muted)); }
+.sw-legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 2px; }
+.sw-legend-dot--approved { background: var(--streak-bar, #4ecdc4); }
+.sw-legend-dot--pending  { background: var(--streak-pending, #f9a825); }
+
+.sw-stats {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.6rem;
-  margin-bottom: 1.25rem;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
 }
-.stat-box {
-  background: var(--streak-stat-bg);
-  border: 1px solid var(--streak-stat-border);
-  border-radius: 12px;
-  padding: 0.75rem 0.6rem;
+.sw-stat {
+  background: var(--streak-stat-bg, rgba(255,255,255,.04));
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.2rem;
 }
-.stat-val {
-  font-size: 1.8rem;
-  font-weight: 800;
-  line-height: 1;
-}
-.stat-val.teal { color: var(--streak-teal); }
-.stat-val.gold { color: var(--streak-gold); }
-.stat-lbl {
-  font-size: 0.72rem;
-  color: var(--streak-muted);
-  line-height: 1.3;
-}
+.sw-stat-val { font-size: 1.8rem; font-weight: 800; color: var(--streak-text, var(--text)); line-height: 1; }
+.sw-stat-lbl { font-size: 0.72rem; color: var(--streak-muted, var(--text-muted)); text-transform: uppercase; letter-spacing: 0.04em; }
 
-/* Milestone */
-.milestone-section { margin-bottom: 0.75rem; }
-.milestone-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 0.4rem;
-}
-.milestone-title {
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--streak-muted);
-  text-transform: uppercase;
-}
-.milestone-reward {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--streak-gold);
-}
-.progress-track {
+.sw-milestone { display: flex; flex-direction: column; gap: 0.4rem; }
+.sw-milestone-header { display: flex; justify-content: space-between; align-items: center; }
+.sw-milestone-title  { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; color: var(--streak-muted, var(--text-muted)); text-transform: uppercase; }
+.sw-milestone-reward { font-size: 0.85rem; font-weight: 700; color: var(--streak-pending, #f9a825); }
+.sw-progress-bar {
   height: 6px;
-  background: var(--streak-track-bg);
-  border-radius: 999px;
+  background: var(--streak-stat-bg, rgba(255,255,255,.08));
+  border-radius: 9999px;
   overflow: hidden;
-  margin-bottom: 0.35rem;
 }
-.progress-fill {
+.sw-progress-fill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--streak-teal), var(--streak-gold));
-  transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(90deg, var(--streak-accent1, #4ecdc4), var(--streak-accent2, #f9a825));
+  border-radius: 9999px;
+  transition: width .4s ease;
 }
-.milestone-meta {
+.sw-milestone-meta {
   display: flex;
   justify-content: space-between;
-  font-size: 0.72rem;
-  color: var(--streak-faint);
-}
-.milestone-max {
-  font-size: 0.9rem;
-  color: var(--streak-gold);
-  margin-bottom: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--streak-muted, var(--text-muted));
 }
 
-/* Bonus row */
-.bonus-row {
+.sw-bonus {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--streak-stat-bg);
-  border-radius: 12px;
-  padding: 0.65rem 1rem;
-  margin-top: 0.25rem;
+  background: var(--streak-stat-bg, rgba(255,255,255,.04));
+  border-radius: 10px;
+  padding: 0.6rem 1rem;
+  font-size: 0.9rem;
 }
-.bonus-label {
-  font-size: 0.82rem;
-  color: var(--streak-muted);
-}
-.bonus-val {
-  font-size: 1.1rem;
-  font-weight: 800;
-  color: var(--streak-teal);
-}
+.sw-bonus-label { color: var(--streak-muted, var(--text-muted)); }
+.sw-bonus-val   { font-weight: 800; color: var(--streak-accent1, #4ecdc4); font-size: 1rem; }
 </style>
