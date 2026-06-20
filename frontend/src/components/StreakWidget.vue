@@ -135,8 +135,8 @@ const streakLabel = computed(() => {
   return 'dní v řadě'
 })
 
-// Derive next rank label from rank.label sequence
-const RANK_SEQUENCE = ['Začátečník', 'Průzkumník', 'Nadšenec', 'Pilný', 'Mistr', 'Legenda']
+// Sekvence ranků synchronizovaná s backendem
+const RANK_SEQUENCE = ['Začátečník', 'Pilný', 'Zapálený', 'Cimrman', 'Chuck Norris']
 const nextRankLabel = computed(() => {
   const idx = RANK_SEQUENCE.indexOf(rank.value.label)
   return idx >= 0 && idx < RANK_SEQUENCE.length - 1 ? RANK_SEQUENCE[idx + 1] : null

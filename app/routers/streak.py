@@ -283,7 +283,7 @@ def get_rank(streak: int):
     if streak >= 30:
         return {"icon": "☄️", "label": "Chuck Norris"}
     elif streak >= 14:
-        return {"icon": "🚀", "label": "Expert"}
+        return {"icon": "🥋", "label": "Cimrman"}
     elif streak >= 7:
         return {"icon": "🔥🔥🔥", "label": "Zapálený"}
     elif streak >= 3:
@@ -339,7 +339,6 @@ async def get_best_level(child_id: int, db):
     if not row:
         return None
     best_days = row["streak_days"]
-    # pocet mesicu kde bylo dosazeno alespon tohoto poctu dni
     async with db.execute(
         """
         SELECT COUNT(DISTINCT month_key) as month_count
