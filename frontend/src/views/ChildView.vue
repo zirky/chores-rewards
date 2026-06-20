@@ -316,8 +316,8 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .streak-bar.today-empty     { background: #444; }
 .streak-bar-label  { font-size: 0.65rem; color: #888; }
 /* Legenda */
-.streak-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.72rem; color: #aaa; margin-bottom: 0.6rem; flex-wrap: wrap; }
-.legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.streak-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.9rem; color: #ccc; margin-bottom: 0.6rem; flex-wrap: wrap; }
+.legend-dot { width: 13px; height: 13px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
 .legend-approved { background: #4caf50; }
 .legend-pending  { background: #f9a825; }
 .streak-progress { margin-top: 0.6rem; }
