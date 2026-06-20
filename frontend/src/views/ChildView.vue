@@ -7,21 +7,16 @@
           <h2>👋 Ahoj, {{ childName }}!</h2>
           <p class="subtitle">Splň úkoly a vydělávej saty ⚡</p>
         </div>
-        <div class="level-counts-badge">
+        <div class="level-counts-badge" v-if="levelCounts && levelCounts.length">
           <div class="lcb-title">TENTO MĚSÍC</div>
-          <div class="lcb-levels">
-            <div
-              v-for="lvl in levelCounts"
-              :key="lvl.label"
-              class="lcb-level"
-              :class="lvl.count > 0 ? 'lcb-level--active' : 'lcb-level--empty'"
-            >
-              <span class="lcb-name">{{ lvl.label }}</span>
-              <span class="lcb-count">{{ lvl.count > 0 ? lvl.count + '×' : '–' }}</span>
-            </div>
-          </div>
-          <div v-if="!levelCounts || levelCounts.length === 0" class="lcb-empty">
-            Splň 3 dny v řadě a získej první úroveň!
+          <div class="lcb-chips">
+            <template v-for="(lvl, i) in levelCounts" :key="lvl.label">
+              <span
+                class="lcb-chip"
+                :class="lvl.count > 0 ? 'lcb-chip--active' : 'lcb-chip--empty'"
+              >{{ lvl.label }} {{ lvl.count > 0 ? lvl.count + '×' : '–' }}</span>
+              <span v-if="i < levelCounts.length - 1" class="lcb-sep">|</span>
+            </template>
           </div>
         </div>
       </div>
@@ -154,7 +149,6 @@ const simLoading     = ref(false)
 const simResult      = ref(null)
 const simError       = ref(null)
 
-// levelCounts pro header badge
 const { levelCounts, load: loadStreak } = useStreak(props.childId)
 
 onMounted(async () => {
@@ -224,12 +218,11 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .level-counts-badge {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.6rem 1rem;
+  gap: 0.35rem;
+  padding: 0.5rem 0.9rem;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface-2);
-  min-width: 200px;
 }
 .lcb-title {
   font-size: 0.62rem;
@@ -238,24 +231,23 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
   color: var(--text-muted);
   font-weight: 700;
 }
-.lcb-levels {
+.lcb-chips {
   display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.lcb-level {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.82rem;
+  gap: 0.3rem;
 }
-.lcb-level--active .lcb-name  { color: var(--text); font-weight: 600; }
-.lcb-level--active .lcb-count { color: var(--accent); font-weight: 700; }
-.lcb-level--empty  .lcb-name  { color: var(--text-muted); }
-.lcb-level--empty  .lcb-count { color: var(--text-faint); }
-.lcb-name  { flex: 1; }
-.lcb-count { min-width: 1.8rem; text-align: right; }
-.lcb-empty { font-size: 0.78rem; color: var(--accent); font-style: italic; }
+.lcb-chip {
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.lcb-chip--active { color: var(--text); font-weight: 600; }
+.lcb-chip--empty  { color: var(--text-muted); }
+.lcb-sep {
+  color: var(--text-faint);
+  font-size: 0.75rem;
+  user-select: none;
+}
 
 .muted { color: var(--text-muted); font-style: italic; padding: 1rem 0; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--text-muted); }
@@ -275,7 +267,6 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: var(--text-faint); }
 
-/* sim — záměrně zůstává dark-style jako vývojářský panel */
 .sim-card { border: 2px dashed #2a2a4a; background: #0f0f1e; color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
 .sim-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .sim-header h2 { margin: 0; font-size: 1.1rem; color: #e0e0e0; }
