@@ -21,25 +21,27 @@ async function apiFetch(path, opts = {}) {
   return res.text()
 }
 
-// ── Auth ────────────────────────────────────────────────────────────────────────────────
-export async function setupPin(pin) {
+// ── Auth ────────────────────────────────────────────────────────────────────────────
+function setupPin(pin) {
   return apiFetch('/auth/setup', { method: 'POST', body: JSON.stringify({ pin }) })
 }
+export { setupPin }
 export async function parentLogin(pin) {
   const data = await apiFetch('/auth/verify', { method: 'POST', body: JSON.stringify({ pin }) })
   window.__parentToken = data.access_token
   return data
 }
 
-// ── Children ────────────────────────────────────────────────────────────────────────
+// ── Children ──────────────────────────────────────────────────────────────────────
 export function getChildrenPublic()       { return apiFetch('/children/public') }
 export function getChildren()             { return apiFetch('/children/') }
 export function createChild(body)         { return apiFetch('/children/', { method: 'POST', body: JSON.stringify(body) }) }
 export function updateChild(id, body)     { return apiFetch(`/children/${id}`, { method: 'PATCH', body: JSON.stringify(body) }) }
 export function deactivateChild(id)       { return apiFetch(`/children/${id}/deactivate`, { method: 'PATCH' }) }
+export function activateChild(id)         { return apiFetch(`/children/${id}/activate`, { method: 'PATCH' }) }
 export function deleteChild(id)           { return apiFetch(`/children/${id}`, { method: 'DELETE' }) }
 
-// ── Tasks ───────────────────────────────────────────────────────────────────────────
+// ── Tasks ───────────────────────────────────────────────────────────────────────
 export function getTasks()                { return apiFetch('/tasks/') }
 export function getAllTasks()             { return apiFetch('/tasks/all') }
 export function createTask(body)          { return apiFetch('/tasks/', { method: 'POST', body: JSON.stringify(body) }) }
@@ -55,7 +57,7 @@ export function getPending()              { return apiFetch('/completions/pendin
 export function approveCompletion(id)     { return apiFetch(`/completions/${id}/approve`, { method: 'PATCH', body: JSON.stringify({}) }) }
 export function rejectCompletion(id)      { return apiFetch(`/completions/${id}/reject`,  { method: 'PATCH', body: JSON.stringify({}) }) }
 
-// ── Settlements / Payouts ─────────────────────────────────────────────────────────
+// ── Settlements / Payouts ─────────────────────────────────────────────────────
 export function getBalance(childId)       { return apiFetch(`/settlements/balance/${childId}`) }
 export function payChild(childId)         { return apiFetch(`/settlements/pay/${childId}`, { method: 'POST' }) }
 export function getPayoutHistory(childId) { return apiFetch(`/settlements/history/${childId}`) }
@@ -63,7 +65,7 @@ export function getPayoutStatus(id)       { return apiFetch(`/settlements/status
 export function getVoucherQr(id)          { return apiFetch(`/settlements/voucher-qr/${id}`) }
 export function getRate()                 { return apiFetch('/settlements/rate') }
 
-// ── Stats ───────────────────────────────────────────────────────────────────────────
+// ── Stats ───────────────────────────────────────────────────────────────────────
 export function getEarnings(childId, period = 'current_month') {
   return apiFetch(`/stats/earnings/${childId}?period=${period}`)
 }
@@ -85,4 +87,8 @@ export function saveStreakConfig(childId, cfg) {
 export function getStreakBonuses(childId) { return apiFetch(`/streak/bonuses/${childId}`) }
 export function approveStreakBonus(childId, bonusId) {
   return apiFetch(`/streak/bonuses/${childId}/approve/${bonusId}`, { method: 'POST' })
+}
+export function getRankLabels(childId)   { return apiFetch(`/streak/ranks/${childId}`) }
+export function saveRankLabels(childId, cfg) {
+  return apiFetch(`/streak/ranks/${childId}`, { method: 'PUT', body: JSON.stringify(cfg) })
 }
