@@ -15,7 +15,7 @@
         <span class="sw-unit">{{ streakLabel }}</span>
       </div>
       <div class="sw-rank" v-if="streak > 0">
-        <span class="sw-rank-badge">{{ rank.icon }} {{ rank.icon }} {{ rank.label }}</span>
+        <span class="sw-rank-badge">{{ rank.icon }} {{ rank.label }}</span>
         <span class="sw-rank-next" v-if="nextRankLabel">Další: {{ nextRankLabel }}</span>
       </div>
     </div>

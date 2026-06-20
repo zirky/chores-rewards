@@ -16,7 +16,6 @@
               class="lcb-level"
               :class="lvl.count > 0 ? 'lcb-level--active' : 'lcb-level--empty'"
             >
-              <span class="lcb-icon">{{ lvl.icon }}</span>
               <span class="lcb-name">{{ lvl.label }}</span>
               <span class="lcb-count">{{ lvl.count > 0 ? lvl.count + '×' : '–' }}</span>
             </div>
@@ -230,7 +229,7 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface-2);
-  min-width: 220px;
+  min-width: 200px;
 }
 .lcb-title {
   font-size: 0.62rem;
@@ -254,7 +253,6 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .lcb-level--active .lcb-count { color: var(--accent); font-weight: 700; }
 .lcb-level--empty  .lcb-name  { color: var(--text-muted); }
 .lcb-level--empty  .lcb-count { color: var(--text-faint); }
-.lcb-icon  { font-size: 1rem; line-height: 1; width: 1.4rem; text-align: center; }
 .lcb-name  { flex: 1; }
 .lcb-count { min-width: 1.8rem; text-align: right; }
 .lcb-empty { font-size: 0.78rem; color: var(--accent); font-style: italic; }
