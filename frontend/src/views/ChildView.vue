@@ -17,6 +17,7 @@
     <!-- STREAK WIDGET -->
     <div class="card streak-card" v-if="streak">
       <div class="streak-top">
+        <!-- Levý blok: ikona + streak + rank -->
         <div class="streak-rank">
           <span class="streak-icon">{{ streak.rank.icon }}</span>
           <div>
@@ -27,14 +28,26 @@
             </div>
           </div>
         </div>
-        <div class="streak-next" v-if="streak.next_milestone">
-          <div class="streak-next-label">Další bonus za</div>
-          <div class="streak-next-val">{{ streak.next_milestone.days - streak.current_streak }} dní</div>
-          <div class="streak-next-sats">~{{ streak.bonus_preview }} sats</div>
-        </div>
-        <div class="streak-next" v-else>
-          <div class="streak-next-label">🏆 Dosáhl jsi</div>
-          <div class="streak-next-val">maxima!</div>
+
+        <!-- Pravé bloky: dosaženo + další bonus -->
+        <div class="streak-right-blocks">
+          <!-- Dosažený milestone -->
+          <div class="streak-next streak-achieved" v-if="streak.current_milestone">
+            <div class="streak-next-label">✅ Dosaženo</div>
+            <div class="streak-next-val">{{ streak.current_milestone.days }} dní</div>
+            <div class="streak-next-sats">~{{ streak.current_bonus_sats }} sats</div>
+          </div>
+
+          <!-- Další bonus -->
+          <div class="streak-next" v-if="streak.next_milestone">
+            <div class="streak-next-label">Další bonus za</div>
+            <div class="streak-next-val">{{ streak.next_milestone.days - streak.current_streak }} dní</div>
+            <div class="streak-next-sats">~{{ streak.bonus_preview }} sats</div>
+          </div>
+          <div class="streak-next" v-else-if="!streak.current_milestone">
+            <div class="streak-next-label">🏆 Dosáhl jsi</div>
+            <div class="streak-next-val">maxima!</div>
+          </div>
         </div>
       </div>
 
@@ -65,6 +78,15 @@
 
       <div class="streak-demo-hint" v-if="streakDemo">⚠️ Demo režim – zobrazuji testovací data</div>
     </div>
+
+    <!-- BEST LEVEL PANEL -->
+    <div class="card best-level-card" v-if="streak && streak.best_level">
+      <div class="best-level-title">🏆 Nejlepší měsíc</div>
+      <div class="best-level-icon">{{ streak.best_level.icon }}</div>
+      <div class="best-level-label">{{ streak.best_level.label }}</div>
+      <div class="best-level-count">{{ streak.best_level.count }}× dosaženo</div>
+    </div>
+
     <div v-else-if="streakLoading" class="card muted">Načítám streak…</div>
 
     <!-- SIMULACE — pouze v DEV módu -->
@@ -244,14 +266,12 @@ function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' 
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
 function shortDay(dateStr) { return DAY_SHORT[new Date(dateStr + 'T12:00:00').getDay()] }
 
-// Výška baru = maximum z approved + pending
 function barHeight(d) {
   const total = (d.count || 0) + (d.pending || 0)
   const maxCount = Math.max(...(streak.value?.days_data.map(x => (x.count || 0) + (x.pending || 0)) || [1]), 1)
   return Math.max(4, Math.round((total / maxCount) * 40))
 }
 
-// CSS třída baru: schváleno = approved (zelená), pouze pending = pending (oranžová), dnes = zvýraznění
 function barClass(d) {
   const isToday = d.date === todayStr
   if (d.count > 0) return isToday ? 'approved today' : 'approved'
@@ -285,7 +305,7 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .rate-card { background: #1a1a2e; color: #ccc; font-size: 0.9rem; padding: 0.7rem 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; align-items: center; }
 .rate-values { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .rate-sep { color: #555; }
-.streak-card { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
+.streak-card { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 0.75rem; }
 .streak-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
 .streak-rank { display: flex; align-items: center; gap: 0.75rem; }
 .streak-icon { font-size: 2.2rem; line-height: 1; }
@@ -293,7 +313,9 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .streak-days { display: flex; align-items: baseline; gap: 0.35rem; }
 .streak-num  { font-size: 2.4rem; font-weight: 800; color: #f9a825; line-height: 1; }
 .streak-unit { font-size: 0.9rem; color: #ccc; }
+.streak-right-blocks { display: flex; gap: 1.25rem; align-items: flex-start; }
 .streak-next { text-align: right; }
+.streak-achieved { border-right: 1px solid #2a2a4a; padding-right: 1.25rem; }
 .streak-next-label { font-size: 0.75rem; color: #aaa; }
 .streak-next-val   { font-size: 1.3rem; font-weight: 700; color: #e0e0e0; }
 .streak-next-sats  { font-size: 0.8rem; color: #f9a825; }
@@ -306,16 +328,12 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
   transition: height 0.3s ease;
   min-height: 4px;
 }
-/* Schváleno = zelená */
 .streak-bar.approved        { background: #4caf50; }
 .streak-bar.approved.today  { background: #69f07a; box-shadow: 0 0 6px #4caf5088; }
-/* Čeká = oranžová */
 .streak-bar.pending         { background: #f9a825; }
 .streak-bar.pending.today   { background: #ffcc55; box-shadow: 0 0 6px #f9a82588; }
-/* Dnes bez úkolů */
 .streak-bar.today-empty     { background: #444; }
 .streak-bar-label  { font-size: 0.65rem; color: #888; }
-/* Legenda */
 .streak-legend { display: flex; align-items: center; gap: 0.75rem; font-size: 0.9rem; color: #ccc; margin-bottom: 0.6rem; flex-wrap: wrap; }
 .legend-dot { width: 13px; height: 13px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
 .legend-approved { background: #4caf50; }
@@ -325,6 +343,22 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .streak-progress-fill { height: 100%; background: linear-gradient(90deg, #f9a825, #e94560); border-radius: 9999px; transition: width 0.5s ease; }
 .streak-progress-text { font-size: 0.75rem; color: #888; text-align: right; }
 .streak-demo-hint { margin-top: 0.5rem; font-size: 0.72rem; color: #f9a825; opacity: 0.7; }
+/* Best level panel */
+.best-level-card {
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  color: #e0e0e0;
+  border-radius: 16px;
+  padding: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.best-level-title { font-size: 0.75rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+.best-level-icon  { font-size: 1.6rem; line-height: 1; }
+.best-level-label { font-size: 1rem; font-weight: 700; color: #e0e0e0; }
+.best-level-count { font-size: 0.8rem; color: #f9a825; margin-left: auto; white-space: nowrap; }
+/* sim */
 .sim-card { border: 2px dashed #2a2a4a; background: #0f0f1e; color: #e0e0e0; border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
 .sim-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .sim-header h2 { margin: 0; font-size: 1.1rem; }

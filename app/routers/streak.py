@@ -67,10 +67,6 @@ def _last_day_of_month(d: date) -> date:
 
 
 async def get_approved_days_in_month(child_id: int, year: int, month: int, db) -> dict:
-    """
-    Vrátí slovník {date_str: count} pro schválené/settled completions
-    v daném měsíci, počítáno podle submitted_at.
-    """
     month_start = date(year, month, 1).isoformat()
     month_end = _last_day_of_month(date(year, month, 1)).isoformat()
     async with db.execute(
@@ -91,10 +87,6 @@ async def get_approved_days_in_month(child_id: int, year: int, month: int, db) -
 
 
 async def get_pending_days_in_month(child_id: int, year: int, month: int, db) -> dict:
-    """
-    Vrátí slovník {date_str: count} pro pending (čekající na schválení) completions
-    v daném měsíci, počítáno podle submitted_at.
-    """
     month_start = date(year, month, 1).isoformat()
     month_end = _last_day_of_month(date(year, month, 1)).isoformat()
     async with db.execute(
@@ -115,16 +107,6 @@ async def get_pending_days_in_month(child_id: int, year: int, month: int, db) ->
 
 
 def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_day: date = None) -> list:
-    """
-    Rozloží dny v měsíci na seznam "streak runů".
-    Každý run = {start, end, days, last_day_count, closed}
-
-    last_day_count = počet splnění v posledním dni runu (den dosažení
-    milínku). Právě toto číslo určuje multiplikátor bonusů.
-
-    closed=True pokud byl run přerušen nebo měsíc skončil.
-    up_to_day: pokud zadán, počítá streak jen do tohoto dne.
-    """
     last_day = _last_day_of_month(date(year, month, 1))
     if up_to_day and up_to_day < last_day:
         last_day = up_to_day
@@ -147,7 +129,7 @@ def compute_streaks_in_month(approved_days: dict, year: int, month: int, up_to_d
             else:
                 current_run["end"] = d
                 current_run["days"] += 1
-                current_run["last_day_count"] = cnt  # always the latest day
+                current_run["last_day_count"] = cnt
         else:
             if current_run is not None:
                 current_run["closed"] = True
@@ -174,10 +156,6 @@ async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
 
 
 async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float:
-    """
-    Vrátí multiplikátor podle počtu úkolů splněných v posledním dni runu.
-    Prahy jsou uloženy ve sloupci min_avg (jako float, interpretován jako int).
-    """
     async with db.execute(
         "SELECT min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg DESC",
         (child_id,)
@@ -192,10 +170,6 @@ async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float
 
 
 async def close_month_bonuses(child_id: int, year: int, month: int, db):
-    """
-    Uzavře měsíc: zapíše bonusy za všechny uzavřené runy.
-    Multiplikátor = z počtu úkolů v posledním dni runu (last_day_count).
-    """
     month_key = f"{year:04d}-{month:02d}"
 
     async with db.execute(
@@ -307,11 +281,11 @@ async def compute_streak(child_id: int, db):
 
 def get_rank(streak: int):
     if streak >= 30:
-        return {"icon": "🥇", "label": "Zlatá medaile"}
+        return {"icon": "☄️", "label": "Chuck Norris"}
     elif streak >= 14:
-        return {"icon": "🥈", "label": "Stříbrná medaile"}
+        return {"icon": "🚀", "label": "Expert"}
     elif streak >= 7:
-        return {"icon": "🔥🔥🔥", "label": "Šampion"}
+        return {"icon": "🔥🔥🔥", "label": "Zapálený"}
     elif streak >= 3:
         return {"icon": "🔥🔥", "label": "Pilný"}
     elif streak >= 1:
@@ -331,9 +305,58 @@ async def get_next_milestone(child_id: int, streak: int, db):
     return None
 
 
+async def get_current_milestone(child_id: int, streak: int, db):
+    """Vrátí nejvyšší dosažený milník pro aktuální streak."""
+    async with db.execute(
+        "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days <= ? ORDER BY days DESC LIMIT 1",
+        (child_id, streak)
+    ) as cur:
+        row = await cur.fetchone()
+    if row:
+        return {"days": row["days"], "base_sats": row["base_sats"]}
+    return None
+
+
 async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db):
     factor = await get_multiplier_factor(child_id, last_day_count, db)
     return round(base_sats * factor)
+
+
+async def get_best_level(child_id: int, db):
+    """Vrátí nejlepší dosažený rank z historie uzavřených streak_bonuses."""
+    async with db.execute(
+        """
+        SELECT streak_days, COUNT(*) as cnt
+        FROM streak_bonuses
+        WHERE child_id = ?
+        GROUP BY streak_days
+        ORDER BY streak_days DESC
+        LIMIT 1
+        """,
+        (child_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+    best_days = row["streak_days"]
+    # pocet mesicu kde bylo dosazeno alespon tohoto poctu dni
+    async with db.execute(
+        """
+        SELECT COUNT(DISTINCT month_key) as month_count
+        FROM streak_bonuses
+        WHERE child_id = ? AND streak_days >= ?
+        """,
+        (child_id, best_days)
+    ) as cur:
+        cnt_row = await cur.fetchone()
+    count = cnt_row["month_count"] if cnt_row else 1
+    rank = get_rank(best_days)
+    return {
+        "days": best_days,
+        "icon": rank["icon"],
+        "label": rank["label"],
+        "count": count,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -347,13 +370,13 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
 
     if demo:
         streak_info = {
-            "current_streak": 14,
+            "current_streak": 5,
             "last_day_count": 2,
             "total_today": 2,
             "days_data": [
                 {
                     "date": (date.today() - timedelta(days=i)).isoformat(),
-                    "count": 2 if i < 14 else 0,
+                    "count": 2 if i < 5 else 0,
                     "pending": 1 if i == 0 else 0,
                 }
                 for i in range(6, -1, -1)
@@ -366,6 +389,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     streak = streak_info["current_streak"]
     rank = get_rank(streak)
     next_milestone = await get_next_milestone(child_id, streak, db)
+    current_milestone = await get_current_milestone(child_id, streak, db)
 
     bonus_preview = None
     if next_milestone:
@@ -374,11 +398,23 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
             next_milestone["base_sats"], db
         )
 
+    current_bonus_sats = None
+    if current_milestone:
+        current_bonus_sats = await calculate_bonus(
+            child_id, streak_info["last_day_count"],
+            current_milestone["base_sats"], db
+        )
+
+    best_level = await get_best_level(child_id, db)
+
     return {
         **streak_info,
         "rank": rank,
         "next_milestone": next_milestone,
-        "bonus_preview": bonus_preview
+        "bonus_preview": bonus_preview,
+        "current_milestone": current_milestone,
+        "current_bonus_sats": current_bonus_sats,
+        "best_level": best_level,
     }
 
 
