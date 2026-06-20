@@ -49,7 +49,7 @@
       </div>
     </div>
 
-    <!-- 3 stat boxes -->
+    <!-- 2 stat boxes -->
     <div class="stats-grid">
       <div class="stat-box">
         <div class="stat-val teal">{{ todayDone }}</div>
@@ -58,10 +58,6 @@
       <div class="stat-box">
         <div class="stat-val gold">{{ todayPending }}</div>
         <div class="stat-lbl">Čeká<br>schválení</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-val orange">{{ monthRuns }}</div>
-        <div class="stat-lbl">Aktivních<br>běhů</div>
       </div>
     </div>
 
@@ -106,7 +102,6 @@ const rank          = ref({ icon: '💤', label: 'Žádný streak' })
 const nextMilestone = ref(null)
 const bonusPreview  = ref(0)
 const daysData      = ref([])
-const monthRuns     = ref(0)
 
 const todayStr = new Date().toISOString().slice(0, 10)
 
@@ -118,7 +113,6 @@ async function reload() {
     nextMilestone.value = data.next_milestone
     bonusPreview.value  = data.bonus_preview || 0
     daysData.value      = data.days_data || []
-    monthRuns.value     = data.month_runs || 0
   } catch {}
 }
 
@@ -351,7 +345,7 @@ function dayName(dateStr) {
 /* Stat boxes */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.6rem;
   margin-bottom: 1.25rem;
 }
@@ -371,7 +365,6 @@ function dayName(dateStr) {
 }
 .stat-val.teal   { color: #4f98a3; }
 .stat-val.gold   { color: #e8af34; }
-.stat-val.orange { color: #fdab43; }
 .stat-lbl {
   font-size: 0.72rem;
   color: #797876;
