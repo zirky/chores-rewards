@@ -237,7 +237,7 @@
                   <span v-else class="muted">&#8211;</span>
                 </td>
                 <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivn&#237;' : 'Neaktivn&#237;' }}</span></td>
-                <td class="actions">
+                <td class="actions actions-nowrap">
                   <button class="btn btn-ghost btn-sm" @click="openTaskForm(task)">&#x270F;&#xFE0F; Upravit</button>
                   <button class="btn btn-danger btn-sm" @click="removeTask(task)" title="Smazat/deaktivovat">&#x1F5D1;&#xFE0F;</button>
                 </td>
@@ -757,6 +757,7 @@ function showToast(msg, type = 'ok') {
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-strong); color: var(--text-muted); }
 .table td { padding: 0.5rem; border-bottom: 1px solid var(--table-row-sep); vertical-align: middle; color: var(--text); }
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.actions-nowrap { flex-wrap: nowrap; }
 .submitted-date { font-size: 0.85rem; color: var(--text-muted); white-space: nowrap; }
 
 .child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
