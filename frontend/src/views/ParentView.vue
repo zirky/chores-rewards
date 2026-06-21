@@ -76,7 +76,7 @@
         </div>
       </div>
 
-      <!-- Formul&#225;&#345; d&#237;t&#283; -->
+      <!-- Formul&#225;&#345; d&#237;t&#283;te -->
       <div v-if="childForm.show" class="overlay" @click.self="childForm.show = false">
         <div class="modal">
           <h3>{{ childForm.id ? 'Upravit d&#237;t&#283;' : 'P&#345;idat d&#237;t&#283;' }}</h3>
@@ -213,7 +213,7 @@
         </div>
       </div>
 
-      <!-- SPR&#193;VA &Uacute;KOL&#366; -->
+      <!-- SPR&#193;VA &#218;KOL&#366; -->
       <div class="card">
         <div class="section-header">
           <h2>&#x1F4CB; Spr&#225;va &#250;kol&#367;</h2>
@@ -222,7 +222,7 @@
         <div v-if="allTasks.length === 0" class="empty">Zat&#237;m &#382;&#225;dn&#233; &#250;koly.</div>
         <div v-else class="table-scroll">
           <table class="table">
-            <thead><tr><th>N&#225;zev</th><th>Odm&#283;na</th><th>Denn&#237; limit</th><th>T&#253;denn&#237; limit</th><th>Stav</th><th></th></tr></thead>
+            <thead><tr><th>N&#225;zev</th><th>Odm&#283;na</th><th>Denn&#237; limit</th><th>T&#253;denn&#237; limit</th><th>Sd&#237;len&#237;</th><th>Stav</th><th></th></tr></thead>
             <tbody>
               <tr v-for="task in allTasks" :key="task.id" :class="{ inactive: !task.active }">
                 <td><strong>{{ task.title }}</strong></td>
@@ -231,6 +231,10 @@
                 <td>
                   <span class="limit-badge limit-badge-week" v-if="task.weekly_limit > 0">{{ task.weekly_limit }}&times; / t&#253;den</span>
                   <span class="muted" v-else>&#8211;</span>
+                </td>
+                <td>
+                  <span v-if="task.is_shared" class="badge badge-shared">&#x1F465; Sd&#237;len&#253;</span>
+                  <span v-else class="muted">&#8211;</span>
                 </td>
                 <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivn&#237;' : 'Neaktivn&#237;' }}</span></td>
                 <td class="actions">
@@ -265,6 +269,29 @@
               @click="taskForm.weekly_limit = opt.value">{{ opt.label }}</button>
           </div>
           <p class="field-hint">{{ taskForm.weekly_limit === 0 ? 'T&#253;denn&#237; limit nen&#237; nastaven.' : `D&#237;t&#283; m&#367;&#382;e spln&#237;t &#250;kol max. ${taskForm.weekly_limit}&times; za t&#253;den.` }}</p>
+
+          <!-- Sd&#237;len&#253; &#250;kol toggle -->
+          <div class="shared-toggle-row" style="margin-top: 0.75rem">
+            <label class="shared-toggle-label">
+              <span class="form-label" style="margin: 0">&#x1F465; Sd&#237;len&#253; &#250;kol</span>
+              <button
+                type="button"
+                class="toggle-btn"
+                :class="{ 'toggle-on': taskForm.is_shared }"
+                @click="taskForm.is_shared = !taskForm.is_shared"
+                :aria-pressed="taskForm.is_shared"
+                aria-label="Sd&#237;len&#253; &#250;kol"
+              >
+                <span class="toggle-thumb"></span>
+              </button>
+            </label>
+            <p class="field-hint">
+              {{ taskForm.is_shared
+                ? 'Sd&#237;len&#253; &#250;kol vid&#237; v&#353;echny d&#283;ti a mohou ho spln&#283;n&#237; hl&#225;sit sou&#269;asn&#283;.'
+                : 'Sd&#237;len&#253; &#250;kol nen&#237; povolen. Aktivuj pro p&#345;&#237;stup v&#353;em d&#283;tem.' }}
+            </p>
+          </div>
+
           <div v-if="taskForm.id" style="margin-top: 0.5rem">
             <label class="form-label">Stav</label>
             <div class="radio-group">
@@ -483,7 +510,7 @@ const qrModal       = ref({ show: false, qr: '', lnurl: '' })
 const toast         = ref({ show: false, msg: '', type: 'ok' })
 const childForm     = reactive({ show: false, id: null, name: '', payout_method: 'ln_address', ln_address: '', error: '', saving: false })
 const deleteModal   = reactive({ show: false, child: null, deleting: false, error: '' })
-const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, active: true, error: '', saving: false })
+const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, is_shared: false, active: true, error: '', saving: false })
 const streakCfg     = reactive({
   show: false, childId: null, childName: '', loading: false, saving: false,
   activeTab: 'milestones',
@@ -589,13 +616,29 @@ async function doDelete() {
 }
 
 function openTaskForm(task) {
-  if (task) { taskForm.id = task.id; taskForm.title = task.title; taskForm.reward_czk = task.reward_czk; taskForm.daily_limit = task.daily_limit ?? 1; taskForm.weekly_limit = task.weekly_limit ?? 0; taskForm.active = task.active }
-  else { taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5; taskForm.daily_limit = 1; taskForm.weekly_limit = 0; taskForm.active = true }
+  if (task) {
+    taskForm.id = task.id; taskForm.title = task.title; taskForm.reward_czk = task.reward_czk
+    taskForm.daily_limit = task.daily_limit ?? 1; taskForm.weekly_limit = task.weekly_limit ?? 0
+    taskForm.is_shared = task.is_shared ?? false
+    taskForm.active = task.active
+  } else {
+    taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5
+    taskForm.daily_limit = 1; taskForm.weekly_limit = 0
+    taskForm.is_shared = false
+    taskForm.active = true
+  }
   taskForm.error = ''; taskForm.saving = false; taskForm.show = true
 }
 async function saveTask() {
   taskForm.error = ''; taskForm.saving = true
-  const payload = { title: taskForm.title.trim(), reward_czk: taskForm.reward_czk, daily_limit: taskForm.daily_limit, weekly_limit: taskForm.weekly_limit, ...(taskForm.id ? { active: taskForm.active } : {}) }
+  const payload = {
+    title: taskForm.title.trim(),
+    reward_czk: taskForm.reward_czk,
+    daily_limit: taskForm.daily_limit,
+    weekly_limit: taskForm.weekly_limit,
+    is_shared: taskForm.is_shared,
+    ...(taskForm.id ? { active: taskForm.active } : {})
+  }
   try {
     if (taskForm.id) { await updateTask(taskForm.id, payload); showToast('\u00dakol upraven \u2713', 'ok') }
     else             { await createTask(payload); showToast('\u00dakol p\u0159id\u00e1n \u2713', 'ok') }
@@ -777,6 +820,41 @@ function showToast(msg, type = 'ok') {
 .limit-badge { font-size: 0.8rem; padding: 0.15rem 0.6rem; border-radius: 9999px; background: var(--limit-day-bg); color: var(--limit-day-txt); font-weight: 500; }
 .limit-badge-week { background: var(--limit-wk-bg); color: var(--limit-wk-txt); }
 
+/* Shared toggle */
+.shared-toggle-row { display: flex; flex-direction: column; gap: 0.3rem; }
+.shared-toggle-label { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+.toggle-btn {
+  position: relative;
+  width: 44px; height: 24px;
+  border-radius: 9999px;
+  background: var(--border);
+  border: none;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+.toggle-btn.toggle-on { background: var(--accent); }
+.toggle-thumb {
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+}
+.toggle-btn.toggle-on .toggle-thumb { transform: translateX(20px); }
+
+/* Shared badge */
+.badge-shared {
+  font-size: 0.78rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  background: var(--accent-bg, rgba(99,102,241,.15));
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* Streak modal tabs */
 .streak-tabs {
   display: flex; gap: 0.25rem;
@@ -798,122 +876,103 @@ function showToast(msg, type = 'ok') {
 .streak-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
 .streak-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
-.streak-row-edit { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.streak-inp       { flex: 1; min-width: 0; max-width: 80px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: center; }
-.streak-inp-label { flex: 2; min-width: 0; max-width: 160px; padding: 0.35rem 0.5rem; font-size: 0.88rem; text-align: left; }
-.streak-arrow { color: var(--text-muted); flex-shrink: 0; font-size: 0.85rem; }
+.streak-row-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+}
+.streak-inp { width: 80px; min-width: 60px; flex-shrink: 0; padding: 0.4rem 0.5rem; font-size: 0.9rem; }
+.streak-inp-label { flex: 1; min-width: 100px; padding: 0.4rem 0.5rem; font-size: 0.9rem; }
+.streak-arrow { color: var(--text-muted); font-size: 0.85rem; flex-shrink: 0; white-space: nowrap; }
 
 /* Emoji picker */
 .emoji-wrap { position: relative; flex-shrink: 0; }
 .emoji-btn {
-  min-width: 2.8rem;
+  min-width: 3.2rem;
   width: auto;
   height: 2.8rem;
-  font-size: 1.3rem;
-  line-height: 1;
-  text-align: center;
-  background: var(--input-bg);
+  padding: 0 0.4rem;
   border: 2px solid var(--input-border);
   border-radius: 8px;
+  background: var(--input-bg);
   cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  padding: 0.2rem 0.45rem;
-  overflow: visible;
+  font-size: 1.4rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color .15s;
   white-space: nowrap;
+  overflow: visible;
 }
 .emoji-btn:hover { border-color: var(--accent); }
 .emoji-picker {
   position: absolute;
-  top: calc(100% + 4px); left: 0;
+  top: calc(100% + 4px);
+  left: 0;
   z-index: 200;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.5rem;
-  width: 300px;
+  border-radius: 12px;
   box-shadow: var(--shadow-md);
+  width: 260px;
+  padding: 0.5rem;
 }
 .emoji-picker-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.4rem;
-  padding-bottom: 0.35rem;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0 0.25rem 0.4rem;
   border-bottom: 1px solid var(--border);
+  margin-bottom: 0.4rem;
 }
-.emoji-picker-title {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
+.emoji-picker-title { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
 .emoji-picker-close {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.2rem;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 0.2rem;
-  border-radius: 4px;
+  background: none; border: none; cursor: pointer;
+  font-size: 1rem; color: var(--text-muted); line-height: 1; padding: 0 0.25rem;
 }
-.emoji-picker-close:hover { color: var(--accent); background: var(--surface-2); }
+.emoji-picker-close:hover { color: var(--text); }
 .emoji-picker-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 0.25rem;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
 }
 .emoji-option {
-  font-size: 1.3rem;
-  width: 100%;
-  aspect-ratio: 1;
-  min-height: 2.4rem;
-  display: flex; align-items: center; justify-content: center;
-  border: none; background: none;
-  border-radius: 6px; cursor: pointer; padding: 0;
+  background: none; border: none; cursor: pointer;
+  font-size: 1.3rem; padding: 0.3rem; border-radius: 6px;
+  transition: background 0.1s;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: visible;
 }
-.emoji-option:hover { background: var(--surface-2); }
+.emoji-option:hover { background: var(--accent-bg); }
 
-.btn { padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; border: none; font-weight: 600; transition: opacity 0.15s; }
-.btn-sm { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-success { background: #2ecc71; color: #fff; }
-.btn-danger  { background: #e74c3c; color: #fff; }
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-warning { background: #f39c12; color: #fff; }
-.btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-.btn-ghost:hover { background: var(--border); }
-
-.badge { padding: 0.2rem 0.6rem; border-radius: 9999px; font-size: 0.8rem; }
+.badge { font-size: 0.8rem; padding: 0.2rem 0.6rem; border-radius: 9999px; font-weight: 600; }
 .badge-paid   { background: var(--success-bg); color: var(--success-text); }
-.badge-open   { background: var(--warn-bg);    color: var(--warn-text); }
 .badge-failed { background: var(--danger-bg);  color: var(--danger-text); }
-.method-badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 6px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
-.method-badge.voucher    { background: var(--warn-bg);    color: var(--warn-text); }
-.method-badge.ln_address { background: var(--success-bg); color: var(--success-text); }
+.badge-open   { background: var(--warn-bg);    color: var(--warn-text); }
+.method-badge { font-size: 0.78rem; padding: 0.1rem 0.5rem; border-radius: 9999px; background: var(--surface-2); color: var(--text-muted); font-weight: 500; }
+.method-badge.ln_address { background: var(--ln-bg); color: var(--ln-color); }
+.method-badge.voucher    { background: var(--warn-bg); color: var(--warn-text); }
+
+.child-payout-row .btn { white-space: nowrap; }
 
 .qr-modal {
-  background: var(--surface);
-  border-radius: 16px;
-  padding: 2rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-  max-width: 320px;
-  width: 90%;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
+  background: var(--surface); color: var(--text); border-radius: 16px; padding: 2rem;
+  display: flex; flex-direction: column; align-items: center; gap: 1rem;
+  border: 1px solid var(--border); box-shadow: var(--shadow-md);
+  max-width: 340px; width: 90%;
 }
-.qr-modal h3  { margin: 0; font-size: 1.2rem; color: var(--text); }
-.qr-hint      { font-size: 0.85rem; color: var(--text-muted); text-align: center; margin: 0; }
-.qr-img       { border-radius: 8px; border: 1px solid var(--border); }
-.lnurl-str    { font-size: 0.65rem; color: var(--text-faint); word-break: break-all; text-align: center; max-width: 280px; }
+.qr-img { border-radius: 8px; border: 2px solid var(--border); }
+.qr-hint { font-size: 0.9rem; color: var(--text-muted); text-align: center; }
+.lnurl-str { font-size: 0.65rem; color: var(--text-faint); word-break: break-all; text-align: center; max-width: 280px; }
 
-.toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); padding: 0.6rem 1.4rem; border-radius: 9999px; font-size: 0.9rem; font-weight: 500; z-index: 200; animation: fadein .2s ease; }
+.toast {
+  position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 999;
+  padding: 0.7rem 1.25rem; border-radius: 10px; font-size: 0.95rem; font-weight: 500;
+  box-shadow: var(--shadow-md); animation: slideIn 0.2s ease;
+}
 .toast-ok   { background: var(--success-bg); color: var(--success-text); }
 .toast-warn { background: var(--warn-bg);    color: var(--warn-text); }
 .toast-err  { background: var(--danger-bg);  color: var(--danger-text); }
-@keyframes fadein { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+@keyframes slideIn { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:translateY(0) } }
 </style>
