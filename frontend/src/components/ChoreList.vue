@@ -56,8 +56,8 @@ function playFanfare() {
 
     const t = ctx.currentTime
     note(440, t + 0.00, 0.15)
-    note(660, t + 0.20, 0.15)
-    setTimeout(() => ctx.close(), 600)
+    note(660, t + 0.17, 0.15)
+    setTimeout(() => ctx.close(), 500)
   } catch {}
 }
 
