@@ -55,12 +55,9 @@ function playFanfare() {
     }
 
     const t = ctx.currentTime
-    // 1. tón – krátký
-    note(440, t + 0.00, 0.18)
-    // 2. tón – delší + harmonie oktávy výše
-    note(660, t + 0.22, 0.65)
-    note(660 * 2, t + 0.22, 0.65, 'sine')
-    setTimeout(() => ctx.close(), 1200)
+    note(440, t + 0.00, 0.15)
+    note(660, t + 0.20, 0.15)
+    setTimeout(() => ctx.close(), 600)
   } catch {}
 }
 
