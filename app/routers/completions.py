@@ -29,28 +29,44 @@ async def submit_completion(
             raise HTTPException(404, "Dite nenalezeno")
 
     async with db.execute(
-        "SELECT id, daily_limit, weekly_limit FROM tasks WHERE id=? AND active=1", (body.task_id,)
+        "SELECT id, daily_limit, weekly_limit, shared FROM tasks WHERE id=? AND active=1", (body.task_id,)
     ) as cur:
         task = await cur.fetchone()
     if not task:
         raise HTTPException(404, "Ukol nenalezen nebo neni aktivni")
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    is_shared = bool(task["shared"])
 
     # --- Denni limit ---
     daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
     if daily_limit > 0:
-        async with db.execute(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM task_completions
-            WHERE child_id = ? AND task_id = ?
-              AND date(submitted_at) = ?
-              AND status != 'rejected'
-            """,
-            (body.child_id, body.task_id, today_str)
-        ) as cur:
-            row = await cur.fetchone()
+        if is_shared:
+            # Globalni limit – pocita splneni vsech deti dohromady
+            async with db.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM task_completions
+                WHERE task_id = ?
+                  AND date(submitted_at) = ?
+                  AND status != 'rejected'
+                """,
+                (body.task_id, today_str)
+            ) as cur:
+                row = await cur.fetchone()
+        else:
+            # Per-child limit
+            async with db.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM task_completions
+                WHERE child_id = ? AND task_id = ?
+                  AND date(submitted_at) = ?
+                  AND status != 'rejected'
+                """,
+                (body.child_id, body.task_id, today_str)
+            ) as cur:
+                row = await cur.fetchone()
         if row["cnt"] >= daily_limit:
             limit_label = f"{daily_limit}x" if daily_limit > 1 else "jednou"
             raise HTTPException(
@@ -63,18 +79,34 @@ async def submit_completion(
     if weekly_limit > 0:
         today = datetime.now(timezone.utc).date()
         monday, sunday = _week_bounds(today)
-        async with db.execute(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM task_completions
-            WHERE child_id = ? AND task_id = ?
-              AND date(submitted_at) >= ?
-              AND date(submitted_at) <= ?
-              AND status != 'rejected'
-            """,
-            (body.child_id, body.task_id, monday.isoformat(), sunday.isoformat())
-        ) as cur:
-            row = await cur.fetchone()
+        if is_shared:
+            # Globalni tydenni limit
+            async with db.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM task_completions
+                WHERE task_id = ?
+                  AND date(submitted_at) >= ?
+                  AND date(submitted_at) <= ?
+                  AND status != 'rejected'
+                """,
+                (body.task_id, monday.isoformat(), sunday.isoformat())
+            ) as cur:
+                row = await cur.fetchone()
+        else:
+            # Per-child tydenni limit
+            async with db.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM task_completions
+                WHERE child_id = ? AND task_id = ?
+                  AND date(submitted_at) >= ?
+                  AND date(submitted_at) <= ?
+                  AND status != 'rejected'
+                """,
+                (body.child_id, body.task_id, monday.isoformat(), sunday.isoformat())
+            ) as cur:
+                row = await cur.fetchone()
         if row["cnt"] >= weekly_limit:
             limit_label = f"{weekly_limit}x" if weekly_limit > 1 else "jednou"
             raise HTTPException(
@@ -180,7 +212,6 @@ async def approve_completion(
     )
     await db.commit()
 
-    # Po schvaleni: zapsat bonusy za vsechny uzavrene runy (rolling okno)
     await _write_streak_bonuses_for_closed_runs(row["child_id"], db)
 
     return {

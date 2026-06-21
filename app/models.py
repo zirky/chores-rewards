@@ -39,6 +39,7 @@ class TaskCreate(BaseModel):
     sort_order: int = 0
     daily_limit: int = Field(default=1, ge=0, description="Max splneni za den (0 = neomezeno)")
     weekly_limit: int = Field(default=0, ge=0, description="Max splneni za tyden (0 = neaktivni)")
+    shared: bool = Field(default=False, description="Sdileny ukol – daily/weekly limit plati globalne pro vsechny deti")
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
@@ -47,6 +48,7 @@ class TaskUpdate(BaseModel):
     sort_order: Optional[int] = None
     daily_limit: Optional[int] = Field(default=None, ge=0)
     weekly_limit: Optional[int] = Field(default=None, ge=0)
+    shared: Optional[bool] = None
 
 class TaskResponse(BaseModel):
     id: int
@@ -56,6 +58,7 @@ class TaskResponse(BaseModel):
     sort_order: int
     daily_limit: int = 1
     weekly_limit: int = 0
+    shared: bool = False
 
 
 # --- Completions ---

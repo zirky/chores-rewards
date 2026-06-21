@@ -10,7 +10,7 @@ router = APIRouter()
 @router.get("/", response_model=list[TaskResponse], summary="Seznam aktivnich ukolu (dite)")
 async def list_tasks(db=Depends(get_db)):
     async with db.execute(
-        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit FROM tasks WHERE active=1 ORDER BY sort_order, id"
+        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit, shared FROM tasks WHERE active=1 ORDER BY sort_order, id"
     ) as cur:
         rows = await cur.fetchall()
     return [dict(r) for r in rows]
@@ -21,7 +21,7 @@ async def list_tasks(db=Depends(get_db)):
             dependencies=[Depends(require_parent)])
 async def list_all_tasks(db=Depends(get_db)):
     async with db.execute(
-        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit FROM tasks ORDER BY sort_order, id"
+        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit, shared FROM tasks ORDER BY sort_order, id"
     ) as cur:
         rows = await cur.fetchall()
     return [dict(r) for r in rows]
@@ -32,13 +32,13 @@ async def list_all_tasks(db=Depends(get_db)):
              dependencies=[Depends(require_parent)])
 async def create_task(body: TaskCreate, db=Depends(get_db)):
     async with db.execute(
-        "INSERT INTO tasks (title, reward_czk, sort_order, daily_limit, weekly_limit) VALUES (?, ?, ?, ?, ?) RETURNING id, title, reward_czk, active, sort_order, daily_limit, weekly_limit",
-        (body.title, body.reward_czk, body.sort_order, body.daily_limit, body.weekly_limit)
+        "INSERT INTO tasks (title, reward_czk, sort_order, daily_limit, weekly_limit, shared) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, title, reward_czk, active, sort_order, daily_limit, weekly_limit, shared",
+        (body.title, body.reward_czk, body.sort_order, body.daily_limit, body.weekly_limit, int(body.shared))
     ) as cur:
         row = await cur.fetchone()
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('task_created', ?, ?)",
-        (row["id"], f"{body.title} / {body.reward_czk} CZK / daily={body.daily_limit} weekly={body.weekly_limit}")
+        (row["id"], f"{body.title} / {body.reward_czk} CZK / daily={body.daily_limit} weekly={body.weekly_limit} shared={body.shared}")
     )
     await db.commit()
     return dict(row)
@@ -49,7 +49,7 @@ async def create_task(body: TaskCreate, db=Depends(get_db)):
               dependencies=[Depends(require_parent)])
 async def update_task(task_id: int, body: TaskUpdate, db=Depends(get_db)):
     async with db.execute(
-        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit FROM tasks WHERE id=?", (task_id,)
+        "SELECT id, title, reward_czk, active, sort_order, daily_limit, weekly_limit, shared FROM tasks WHERE id=?", (task_id,)
     ) as cur:
         existing = await cur.fetchone()
 
@@ -62,14 +62,15 @@ async def update_task(task_id: int, body: TaskUpdate, db=Depends(get_db)):
     sort_order   = body.sort_order   if body.sort_order   is not None else existing["sort_order"]
     daily_limit  = body.daily_limit  if body.daily_limit  is not None else existing["daily_limit"]
     weekly_limit = body.weekly_limit if body.weekly_limit is not None else existing["weekly_limit"]
+    shared       = body.shared       if body.shared       is not None else bool(existing["shared"])
 
     await db.execute(
-        "UPDATE tasks SET title=?, reward_czk=?, active=?, sort_order=?, daily_limit=?, weekly_limit=? WHERE id=?",
-        (title, reward_czk, int(active), sort_order, daily_limit, weekly_limit, task_id)
+        "UPDATE tasks SET title=?, reward_czk=?, active=?, sort_order=?, daily_limit=?, weekly_limit=?, shared=? WHERE id=?",
+        (title, reward_czk, int(active), sort_order, daily_limit, weekly_limit, int(shared), task_id)
     )
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('task_updated', ?, ?)",
-        (task_id, f"{title} / {reward_czk} CZK / daily={daily_limit} weekly={weekly_limit}")
+        (task_id, f"{title} / {reward_czk} CZK / daily={daily_limit} weekly={weekly_limit} shared={shared}")
     )
     await db.commit()
 
@@ -81,6 +82,7 @@ async def update_task(task_id: int, body: TaskUpdate, db=Depends(get_db)):
         "sort_order": sort_order,
         "daily_limit": daily_limit,
         "weekly_limit": weekly_limit,
+        "shared": shared,
     }
 
 

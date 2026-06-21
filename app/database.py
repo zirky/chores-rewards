@@ -63,7 +63,7 @@ MIGRATIONS = [
     """,
     # v0.6
     "ALTER TABLE btc_rate_cache ADD COLUMN rate_usd REAL NOT NULL DEFAULT 0",
-    # v0.7 – streak system
+    # v0.7 - streak system
     """
     CREATE TABLE IF NOT EXISTS streak_milestones (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,19 +93,19 @@ MIGRATIONS = [
         created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
     )
     """,
-    # v0.8 – streak bonusy: mesicni cyklus + payout vazba
+    # v0.8 - streak bonusy: mesicni cyklus + payout vazba
     "ALTER TABLE streak_bonuses ADD COLUMN month_key TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN run_start TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN run_end   TEXT",
     "ALTER TABLE streak_bonuses ADD COLUMN payout_id INTEGER REFERENCES payouts(id)",
-    # v0.9 – tydeni limit ukolu
+    # v0.9 - tydeni limit ukolu
     "ALTER TABLE tasks ADD COLUMN weekly_limit INTEGER NOT NULL DEFAULT 0",
-    # v1.0 – rolling streak: unique constraint zabranuje duplikatm bonusu
+    # v1.0 - rolling streak: unique constraint zabranuje duplikatm bonusu
     """
     CREATE UNIQUE INDEX IF NOT EXISTS uq_streak_bonus
     ON streak_bonuses (child_id, run_start, streak_days)
     """,
-    # v1.1 – editovatelne rank labels
+    # v1.1 - editovatelne rank labels
     """
     CREATE TABLE IF NOT EXISTS streak_rank_labels (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,6 +116,8 @@ MIGRATIONS = [
         UNIQUE(child_id, min_days)
     )
     """,
+    # v1.2 - sdileny ukol: global daily/weekly limit mezi vsemi detmi
+    "ALTER TABLE tasks ADD COLUMN shared INTEGER NOT NULL DEFAULT 0",
 ]
 
 
