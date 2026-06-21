@@ -104,10 +104,10 @@ async def get_pending_bonuses(child_id: int, db=Depends(get_db)):
     await _child_or_404(child_id, db)
     async with db.execute(
         """
-        SELECT id, streak_days, avg_per_day, sats, status, month_key, run_start, run_end, created_at
+        SELECT id, streak_days, avg_per_day, sats, status, run_start, run_end, created_at
         FROM streak_bonuses
         WHERE child_id = ? AND status = 'pending'
-        ORDER BY month_key, run_start
+        ORDER BY run_start
         """,
         (child_id,)
     ) as cur:

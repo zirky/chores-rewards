@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from app.auth import require_parent
 from pydantic import BaseModel
 from typing import List, Optional
 from app.database import get_db
@@ -35,13 +36,13 @@ class RankLabelsConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 DEFAULT_RANK_LEVELS = [
-    {"min_days": 90, "icon": "🌋",     "label": "Nesmrteln\u00fd"},
+    {"min_days": 90, "icon": "🌋",     "label": "Nesmrtelný"},
     {"min_days": 60, "icon": "⚡",     "label": "Legenda"},
     {"min_days": 30, "icon": "☄️",     "label": "Chuck Norris"},
     {"min_days": 14, "icon": "🥋",     "label": "Cimrman"},
-    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zap\u00e1len\u00fd"},
-    {"min_days":  3, "icon": "🔥🔥",   "label": "Piln\u00fd"},
-    {"min_days":  1, "icon": "🔥",     "label": "Za\u010d\u00e1te\u010dn\u00edk"},
+    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zapálený"},
+    {"min_days":  3, "icon": "🔥🔥",   "label": "Pilný"},
+    {"min_days":  1, "icon": "🔥",     "label": "Začátečník"},
 ]
 
 
@@ -76,7 +77,7 @@ def _get_rank_from_levels(streak: int, rank_levels: list):
     for level in rank_levels:  # serazeno DESC podle min_days
         if streak >= level["min_days"]:
             return {"icon": level["icon"], "label": level["label"]}
-    return {"icon": "💤", "label": "\u017d\u00e1dn\u00fd streak"}
+    return {"icon": "💤", "label": "Žádný streak"}
 
 
 # ---------------------------------------------------------------------------
@@ -297,7 +298,7 @@ async def compute_streak(child_id: int, db):
         "last_day_count": last_day_count,
         "total_today": total_today,
         "days_data": days_data,
-        "month_runs": len([r for r in runs if r.get("closed")]),
+        "total_runs": len([r for r in runs if r.get("closed")]),
     }
 
 
@@ -381,7 +382,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
                 }
                 for i in range(6, -1, -1)
             ],
-            "month_runs": 1,
+            "total_runs": 1,
         }
     else:
         streak_info = await compute_streak(child_id, db)
@@ -419,7 +420,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     }
 
 
-@router.get("/config/{child_id}")
+@router.get("/config/{child_id}", dependencies=[Depends(require_parent)])
 async def get_config(child_id: int, db=Depends(get_db)):
     await ensure_default_config(child_id, db)
     async with db.execute(
@@ -435,7 +436,7 @@ async def get_config(child_id: int, db=Depends(get_db)):
     return {"milestones": milestones, "multipliers": multipliers}
 
 
-@router.put("/config/{child_id}")
+@router.put("/config/{child_id}", dependencies=[Depends(require_parent)])
 async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
     await db.execute("DELETE FROM streak_milestones WHERE child_id = ?", (child_id,))
     await db.execute("DELETE FROM streak_multipliers WHERE child_id = ?", (child_id,))
@@ -453,8 +454,7 @@ async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
     return {"ok": True}
 
 
-@router.get("/ranks/{child_id}",
-            dependencies=[Depends(__import__('app.auth', fromlist=['require_parent']).require_parent)])
+@router.get("/ranks/{child_id}", dependencies=[Depends(require_parent)])
 async def get_rank_labels(child_id: int, db=Depends(get_db)):
     """Vrati editovatelne rank labely pro dite (rodic)."""
     await ensure_default_config(child_id, db)
@@ -462,8 +462,7 @@ async def get_rank_labels(child_id: int, db=Depends(get_db)):
     return {"ranks": ranks}
 
 
-@router.put("/ranks/{child_id}",
-            dependencies=[Depends(__import__('app.auth', fromlist=['require_parent']).require_parent)])
+@router.put("/ranks/{child_id}", dependencies=[Depends(require_parent)])
 async def save_rank_labels(child_id: int, cfg: RankLabelsConfig, db=Depends(get_db)):
     """Ulozi editovane rank labely (rodic). min_days musi odpovidat existujicim milestonum."""
     await db.execute("DELETE FROM streak_rank_labels WHERE child_id = ?", (child_id,))
@@ -491,7 +490,7 @@ async def list_bonuses(child_id: int, db=Depends(get_db)):
 
 
 @router.post("/bonuses/{child_id}/approve/{bonus_id}",
-             dependencies=[Depends(__import__('app.auth', fromlist=['require_parent']).require_parent)])
+             dependencies=[Depends(require_parent)])
 async def approve_bonus(child_id: int, bonus_id: int, db=Depends(get_db)):
     await db.execute(
         "UPDATE streak_bonuses SET status = 'approved' WHERE id = ? AND child_id = ?",
