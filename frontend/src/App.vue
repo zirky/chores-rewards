@@ -181,7 +181,7 @@ onMounted(async () => {
   --limit-wk-txt: #a882e0;
   --ln-color:     #4fad8c;
 
-  /* ── Streak tokens (dark — identické, widget je vždy dark-style) ── */
+  /* ── Streak tokens (dark) ── */
   --streak-bg-from:    #1c1b19;
   --streak-bg-to:      #201f1d;
   --streak-border:     #393836;
@@ -328,6 +328,28 @@ main { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem; }
 .section-title { font-size: 1.15rem; font-weight: 700; margin-bottom: 1rem; color: var(--text); }
 .muted { color: var(--text-muted); font-style: italic; }
 .muted-center { text-align: center; color: var(--text-muted); font-style: italic; }
+
+/* ─── Child selector ─────────────────────────────────────────── */
+.child-selector { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.5rem; }
+.selector-label { font-weight: 600; color: var(--text); white-space: nowrap; }
+.selector-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.child-btn {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  color: var(--text);
+  padding: 0.4rem 1.2rem;
+  border-radius: 20px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.child-btn.active,
+.child-btn:hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
 
 /* ─── Buttons ────────────────────────────────────────────────── */
 .btn {
