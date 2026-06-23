@@ -896,10 +896,11 @@ function showToast(msg, type = 'ok') {
 /* Emoji picker */
 .emoji-wrap { position: relative; flex-shrink: 0; }
 .emoji-btn {
+  /* auto-width so multi-emoji icons (🔥🔥🔥) are never clipped */
   min-width: 3.2rem;
   width: auto;
   height: 2.8rem;
-  padding: 0 0.5rem;
+  padding: 0 0.6rem;
   border: 2px solid var(--input-border);
   border-radius: 8px;
   background: var(--input-bg);
