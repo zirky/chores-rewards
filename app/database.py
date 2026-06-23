@@ -120,6 +120,8 @@ MIGRATIONS = [
     "ALTER TABLE tasks ADD COLUMN shared INTEGER NOT NULL DEFAULT 0",
     # v1.3 - multiplikator per-den pri vypplate: ukladame base_reward_sats bez faktoru
     "ALTER TABLE task_completions ADD COLUMN base_reward_sats INTEGER",
+    # v1.4 - prejmenování avg_per_day -> tasks_per_day (presnejsi nazev pole)
+    "ALTER TABLE streak_bonuses RENAME COLUMN avg_per_day TO tasks_per_day",
 ]
 
 
