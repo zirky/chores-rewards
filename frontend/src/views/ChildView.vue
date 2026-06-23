@@ -95,7 +95,11 @@
       <h2>⚡ Mé saty</h2>
       <div class="stat-row">
         <div class="stat"><span class="stat-value">{{ pendingCount }}</span><span class="stat-label">Čeká na schválení</span></div>
-        <div class="stat"><span class="stat-value">{{ approvedSats }}</span><span class="stat-label">Sats ke proplacení</span></div>
+        <div class="stat">
+          <span class="stat-value">{{ approvedSats }}</span>
+          <span class="stat-label">Sats ke proplacení</span>
+          <span v-if="hasMultiplier" class="stat-multi-hint">vč. multiplikátoru ✨</span>
+        </div>
         <div class="stat"><span class="stat-value">{{ approvedCzk }} Kč</span><span class="stat-label">Schváleno (nevyplaceno)</span></div>
         <div class="stat"><span class="stat-value settled">{{ settledSats }}</span><span class="stat-label">Celkem vyplaceno (sats)</span></div>
       </div>
@@ -130,7 +134,7 @@ import { ref, computed, onMounted } from 'vue'
 import ChoreList from '../components/ChoreList.vue'
 import StreakWidget from '../components/StreakWidget.vue'
 import { useStreak } from '../composables/useStreak.js'
-import { getTasks, getHistory, getRate } from '../api.js'
+import { getTasks, getHistory, getRate, getBalance } from '../api.js'
 
 const props = defineProps({
   childId:   { type: Number, required: true },
@@ -148,11 +152,12 @@ const streakRef      = ref(null)
 const simLoading     = ref(false)
 const simResult      = ref(null)
 const simError       = ref(null)
+const balanceData    = ref(null)
 
 const { levelCounts, load: loadStreak } = useStreak(props.childId)
 
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak()])
+  await Promise.all([loadTasks(), loadHistory(), loadRate(), loadStreak(), loadBalance()])
   loading.value = false
 })
 
@@ -166,6 +171,9 @@ async function loadHistory() {
 }
 async function loadRate() {
   try { rate.value = await getRate() } catch {}
+}
+async function loadBalance() {
+  try { balanceData.value = await getBalance(props.childId) } catch {}
 }
 
 async function runSimulation() {
@@ -189,6 +197,7 @@ async function runSimulation() {
 
 async function onSubmitted() {
   await loadHistory()
+  await loadBalance()
   if (streakRef.value?.reload) streakRef.value.reload()
   await loadStreak()
 }
@@ -197,7 +206,21 @@ function fmt(dt) { return dt ? new Date(dt).toLocaleDateString('cs-CZ') : '–' 
 function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', rejected: 'Zamítnuto', settled: 'Vyplaceno' }[s] || s }
 
 const pendingCount = computed(() => history.value.filter(c => c.status === 'submitted').length)
-const approvedSats = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0))
+
+// Sats ke proplacení — z /balance endpointu (obsahuje multiplikátor), fallback na raw součet
+const approvedSats = computed(() => {
+  if (balanceData.value?.total_sats != null) return balanceData.value.total_sats
+  return history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
+})
+
+// Zobraz hint pokud balance vrátil vyšší hodnotu než raw součet (multiplikátor se projevil)
+const rawApprovedSats = computed(() =>
+  history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
+)
+const hasMultiplier = computed(() =>
+  balanceData.value?.total_sats != null && balanceData.value.total_sats > rawApprovedSats.value
+)
+
 const approvedCzk  = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_czk  || 0), 0).toFixed(2))
 const settledSats  = computed(() => history.value.filter(c => c.status === 'settled' ).reduce((s, c) => s + (c.reward_sats || 0), 0))
 </script>
@@ -310,6 +333,7 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .stat-value  { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
 .stat-value.settled { color: var(--info-text); }
 .stat-label  { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-multi-hint { font-size: 0.72rem; color: var(--success-text, #4caf50); margin-top: 0.1rem; }
 
 .skeleton-list { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0; }
 .skeleton-row  {
