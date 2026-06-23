@@ -66,22 +66,49 @@ async def _approved_streak_bonuses(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+async def _get_day_counts_from_history(child_id: int, days: set[str], db) -> dict[str, int]:
+    """
+    Vrátí {day_iso: count} — celkový počet SCHVÁLENÝCH úkolů za každý den z celé DB historie.
+    Počítá status IN ('approved', 'settled') aby zahrnul i dříve vyplacené dny.
+    Multiplikátor tak závisí na skutečném počtu splněných úkolů v daný den,
+    nikoli jen na aktuální frontě výplaty.
+    """
+    if not days:
+        return {}
+    placeholders = ",".join(["?"] * len(days))
+    async with db.execute(
+        f"""
+        SELECT date(submitted_at) AS day, COUNT(*) AS cnt
+        FROM task_completions
+        WHERE child_id = ?
+          AND status IN ('approved', 'settled')
+          AND date(submitted_at) IN ({placeholders})
+        GROUP BY day
+        """,
+        (child_id, *days)
+    ) as cur:
+        rows = await cur.fetchall()
+    return {r["day"]: r["cnt"] for r in rows}
+
+
 async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db) -> tuple[list[dict], int]:
     """
     Pro každý úkol spočítá finální reward_sats s multiplikátorem per-den.
-    Multiplikátor se určí podle počtu schválených úkolů za daný den (tasks_per_day).
-    Vrátí (enriched_rows, total_sats).
+
+    tasks_per_day = celkový počet schválených úkolů v daný den (z celé DB historie),
+    nikoli jen počet úkolů aktuálně ve frontě k výplatě. Tím je zajištěno:
+      - Opožděné schválení úkolu nezmění multiplikátor ostatních úkolů daného dne.
+      - Více výplat za stejný den neovlivní výsledný faktor.
     """
-    day_counts: dict[str, int] = defaultdict(int)
-    for r in rows:
-        day_counts[r["day"]] += 1
+    unique_days = {r["day"] for r in rows}
+    day_counts = await _get_day_counts_from_history(child_id, unique_days, db)
 
     enriched = []
     total_sats = 0
 
     for r in rows:
         day = r["day"]
-        tasks_per_day = day_counts[day]
+        tasks_per_day = day_counts.get(day, 1)
         factor = await get_multiplier_factor(child_id, tasks_per_day, db)
         base = r["base_reward_sats"] if r["base_reward_sats"] is not None else (r["reward_sats"] or 0)
         final_sats = round(base * factor)
@@ -91,7 +118,7 @@ async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db
     return enriched, total_sats
 
 
-# ── Endpointy ───────────────────────────────────────────────────────────────────────────────────────
+# ── Endpointy ────────────────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC kurz (CZK + USD)")
 async def get_rate():
