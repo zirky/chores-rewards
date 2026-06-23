@@ -199,16 +199,33 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
     return runs
 
 
-async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
+async def get_best_milestone_for_run(child_id: int, streak_days: int, db) -> dict | None:
+    """
+    Vrátí POUZE nejvyšší dosažený milestone pro daný počet dní streaku.
+    Milestony se NEKUMULUJÍ — za jeden run se vyplatí vždy jen jeden (nejvyšší) bonus.
+    """
     async with db.execute(
-        "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days <= ? ORDER BY days",
+        "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days <= ? ORDER BY days DESC LIMIT 1",
         (child_id, streak_days)
     ) as cur:
-        rows = await cur.fetchall()
-    return [dict(r) for r in rows]
+        row = await cur.fetchone()
+    return dict(row) if row else None
 
 
-async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float:
+async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
+    """
+    Zachováno pro zpětnou kompatibilitu (použito ve streak widgetu).
+    Interně vrátí jen jeden nejvyšší milestone (bez kumulace).
+    """
+    best = await get_best_milestone_for_run(child_id, streak_days, db)
+    return [best] if best else []
+
+
+async def get_multiplier_factor(child_id: int, tasks_per_day: int, db) -> float:
+    """
+    Vrátí multiplikační faktor podle počtu úkolů splněných za daný den.
+    Parametr tasks_per_day = kolik úkolů bylo schváleno v daný den.
+    """
     async with db.execute(
         "SELECT min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg DESC",
         (child_id,)
@@ -216,7 +233,7 @@ async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float
         rows = await cur.fetchall()
     factor = 1.0
     for row in rows:
-        if last_day_count >= int(row["min_avg"]):
+        if tasks_per_day >= int(row["min_avg"]):
             factor = row["factor"]
             break
     return factor
@@ -225,8 +242,8 @@ async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     """
     Projde vsechny uzavrene runy (run_end < today) a zapise chybejici bonusy.
-    Milestone bonus je pevna castka base_sats BEZ multiplikatoru –
-    multiplikator se tyka pouze odmen za ukoly, ne bonusu za streak.
+    Za každý run se zapíše POUZE JEDEN bonus — nejvyšší dosažený milestone.
+    Milestone bonus je pevna castka base_sats BEZ multiplikatoru.
     Duplicity brani UNIQUE(child_id, run_start, streak_days) v DB.
     Tato funkce se vola po kazdem schvaleni tasku.
     """
@@ -243,25 +260,27 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     for run in runs:
         if not run.get("closed", False):
             continue
-        milestones = await get_milestones_achieved(child_id, run["days"], db)
-        # Milestone bonus = pevna castka base_sats, bez multiplikatoru
-        for m in milestones:
-            sats = m["base_sats"]
-            try:
-                await db.execute(
-                    """
-                    INSERT INTO streak_bonuses
-                        (child_id, streak_days, avg_per_day, sats, status, run_start, run_end)
-                    VALUES (?, ?, ?, ?, 'pending', ?, ?)
-                    """,
-                    (
-                        child_id, m["days"], float(run["last_day_count"]), sats,
-                        run["start"].isoformat(), run["end"].isoformat()
-                    )
+
+        # Pouze nejvyšší milestone pro tento run (bez kumulace)
+        best = await get_best_milestone_for_run(child_id, run["days"], db)
+        if not best:
+            continue
+
+        try:
+            await db.execute(
+                """
+                INSERT INTO streak_bonuses
+                    (child_id, streak_days, tasks_per_day, sats, status, run_start, run_end)
+                VALUES (?, ?, ?, ?, 'pending', ?, ?)
+                """,
+                (
+                    child_id, best["days"], float(run["last_day_count"]), best["base_sats"],
+                    run["start"].isoformat(), run["end"].isoformat()
                 )
-            except Exception:
-                # UNIQUE constraint violation = bonus jiz existuje, skip
-                pass
+            )
+        except Exception:
+            # UNIQUE constraint violation = bonus jiz existuje, skip
+            pass
 
     await db.commit()
 
@@ -471,7 +490,7 @@ async def save_rank_labels(child_id: int, cfg: RankLabelsConfig, db=Depends(get_
 async def list_bonuses(child_id: int, db=Depends(get_db)):
     async with db.execute(
         """
-        SELECT id, streak_days, avg_per_day, sats, status, run_start, run_end, created_at
+        SELECT id, streak_days, tasks_per_day, sats, status, run_start, run_end, created_at
         FROM streak_bonuses
         WHERE child_id = ?
         ORDER BY created_at DESC

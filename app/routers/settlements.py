@@ -69,11 +69,9 @@ async def _approved_streak_bonuses(child_id: int, db) -> list[dict]:
 async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db) -> tuple[list[dict], int]:
     """
     Pro každý úkol spočítá finální reward_sats s multiplikátorem per-den.
-    Multiplikátor se určí podle celkového počtu schválených úkolů za daný den.
-
+    Multiplikátor se určí podle počtu schválených úkolů za daný den (tasks_per_day).
     Vrátí (enriched_rows, total_sats).
     """
-    # Seskupit úkoly podle dne a spočítat počet per-den
     day_counts: dict[str, int] = defaultdict(int)
     for r in rows:
         day_counts[r["day"]] += 1
@@ -83,11 +81,11 @@ async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db
 
     for r in rows:
         day = r["day"]
-        count = day_counts[day]
-        factor = await get_multiplier_factor(child_id, count, db)
+        tasks_per_day = day_counts[day]
+        factor = await get_multiplier_factor(child_id, tasks_per_day, db)
         base = r["base_reward_sats"] if r["base_reward_sats"] is not None else (r["reward_sats"] or 0)
         final_sats = round(base * factor)
-        enriched.append({**r, "final_sats": final_sats, "multiplier_factor": factor, "day_count": count})
+        enriched.append({**r, "final_sats": final_sats, "multiplier_factor": factor, "tasks_per_day": tasks_per_day})
         total_sats += final_sats
 
     return enriched, total_sats
@@ -107,10 +105,14 @@ async def get_rate():
 @router.get(
     "/balance/{child_id}",
     response_model=PayoutResponse,
-    summary="Nevyplacený zůstatek dítěte (rodič)",
-    dependencies=[Depends(require_parent)]
+    summary="Nevyplacený zůstatek dítěte (bez autentizace — čtení pouze)",
 )
 async def get_balance(child_id: int, db=Depends(get_db)):
+    """
+    Veřejný endpoint — přístupný bez parent tokenu.
+    Vrací pouze agregované součty (total_sats, total_czk, pending_count),
+    žádná citlivá data nejsou vystavena.
+    """
     await _child_or_404(child_id, db)
     rows = await _approved_unpaid(child_id, db)
     streak_rows = await _approved_streak_bonuses(child_id, db)
@@ -139,7 +141,7 @@ async def get_pending_bonuses(child_id: int, db=Depends(get_db)):
     await _child_or_404(child_id, db)
     async with db.execute(
         """
-        SELECT id, streak_days, avg_per_day, sats, status, run_start, run_end, created_at
+        SELECT id, streak_days, tasks_per_day, sats, status, run_start, run_end, created_at
         FROM streak_bonuses
         WHERE child_id = ? AND status = 'pending'
         ORDER BY run_start
@@ -164,7 +166,6 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     if not rows and not streak_rows:
         raise HTTPException(400, "Žádné schválené nevyplacené odměny")
 
-    # Odměny za úkoly s multiplikátorem per-den
     enriched_rows, task_sats = await _compute_task_sats_with_multiplier(child_id, rows, db)
     streak_sats = sum(r["sats"] for r in streak_rows)
     total_sats = task_sats + streak_sats
@@ -202,7 +203,6 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     ) as cur:
         payout_id = (await cur.fetchone())["id"]
 
-    # Označ task completions jako settled a ulož finální sats s multiplikátorem
     if enriched_rows:
         for r in enriched_rows:
             await db.execute(
@@ -214,7 +214,6 @@ async def pay_child(child_id: int, db=Depends(get_db)):
                 (now, payout_id, r["final_sats"], r["id"])
             )
 
-    # Označ streak bonusy jako paid
     if streak_rows:
         bonus_ids_ph = ",".join(["?"] * len(streak_rows))
         await db.execute(
