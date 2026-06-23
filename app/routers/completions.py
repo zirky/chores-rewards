@@ -42,7 +42,6 @@ async def submit_completion(
     daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
     if daily_limit > 0:
         if is_shared:
-            # Globalni limit – pocita splneni vsech deti dohromady
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -55,7 +54,6 @@ async def submit_completion(
             ) as cur:
                 row = await cur.fetchone()
         else:
-            # Per-child limit
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -80,7 +78,6 @@ async def submit_completion(
         today = datetime.now(timezone.utc).date()
         monday, sunday = _week_bounds(today)
         if is_shared:
-            # Globalni tydenni limit
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -94,7 +91,6 @@ async def submit_completion(
             ) as cur:
                 row = await cur.fetchone()
         else:
-            # Per-child tydenni limit
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -154,7 +150,8 @@ async def get_history(child_id: int, db=Depends(get_db)):
     async with db.execute(
         """
         SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
-               tc.status, tc.reward_czk, tc.reward_sats, tc.rate_czk_per_btc,
+               tc.status, tc.reward_czk, tc.reward_sats, tc.base_reward_sats,
+               tc.rate_czk_per_btc,
                tc.submitted_at, tc.reviewed_at, tc.review_note, tc.settled_at, tc.payout_id
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
@@ -192,7 +189,9 @@ async def approve_completion(
 
     try:
         rate = await get_btc_czk_rate()
-        reward_sats = czk_to_sats(row["reward_czk"], rate)
+        # base_reward_sats = čistá hodnota BEZ multiplikátoru
+        # Multiplikátor se aplikuje dynamicky při výplatě podle denního počtu úkolů
+        base_reward_sats = czk_to_sats(row["reward_czk"], rate)
     except Exception as e:
         raise HTTPException(503, f"Nepodarilo se ziskat BTC kurz: {e}")
 
@@ -201,14 +200,16 @@ async def approve_completion(
         """
         UPDATE task_completions
         SET status='approved', reviewed_at=?, review_note=?,
-            reward_czk=?, rate_czk_per_btc=?, reward_sats=?
+            reward_czk=?, rate_czk_per_btc=?,
+            base_reward_sats=?,
+            reward_sats=?  -- zatím bez multiplikátoru; přepočítá se při výplatě
         WHERE id=?
         """,
-        (now, body.note, row["reward_czk"], rate, reward_sats, completion_id)
+        (now, body.note, row["reward_czk"], rate, base_reward_sats, base_reward_sats, completion_id)
     )
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('approved', ?, ?)",
-        (completion_id, f"rate={rate}, sats={reward_sats}")
+        (completion_id, f"rate={rate}, base_sats={base_reward_sats}")
     )
     await db.commit()
 
@@ -219,7 +220,8 @@ async def approve_completion(
         "status": "approved",
         "reward_czk": row["reward_czk"],
         "rate_czk_per_btc": rate,
-        "reward_sats": reward_sats
+        "base_reward_sats": base_reward_sats,
+        "reward_sats": base_reward_sats,
     }
 
 

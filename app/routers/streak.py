@@ -225,6 +225,8 @@ async def get_multiplier_factor(child_id: int, last_day_count: int, db) -> float
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     """
     Projde vsechny uzavrene runy (run_end < today) a zapise chybejici bonusy.
+    Milestone bonus je pevna castka base_sats BEZ multiplikatoru –
+    multiplikator se tyka pouze odmen za ukoly, ne bonusu za streak.
     Duplicity brani UNIQUE(child_id, run_start, streak_days) v DB.
     Tato funkce se vola po kazdem schvaleni tasku.
     """
@@ -242,9 +244,9 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
         if not run.get("closed", False):
             continue
         milestones = await get_milestones_achieved(child_id, run["days"], db)
-        factor = await get_multiplier_factor(child_id, run["last_day_count"], db)
+        # Milestone bonus = pevna castka base_sats, bez multiplikatoru
         for m in milestones:
-            sats = round(m["base_sats"] * factor)
+            sats = m["base_sats"]
             try:
                 await db.execute(
                     """
@@ -325,8 +327,8 @@ async def get_current_milestone(child_id: int, streak: int, db):
 
 
 async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db):
-    factor = await get_multiplier_factor(child_id, last_day_count, db)
-    return round(base_sats * factor)
+    """Preview pro widget – ukazuje potencialni milestone bonus (bez multiplikatoru)."""
+    return base_sats
 
 
 async def get_level_counts(child_id: int, db) -> list:
@@ -393,19 +395,9 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     next_milestone = await get_next_milestone(child_id, streak, db)
     current_milestone = await get_current_milestone(child_id, streak, db)
 
-    bonus_preview = None
-    if next_milestone:
-        bonus_preview = await calculate_bonus(
-            child_id, streak_info["last_day_count"],
-            next_milestone["base_sats"], db
-        )
-
-    current_bonus_sats = None
-    if current_milestone:
-        current_bonus_sats = await calculate_bonus(
-            child_id, streak_info["last_day_count"],
-            current_milestone["base_sats"], db
-        )
+    # Preview bonusu – pevna castka bez multiplikatoru
+    bonus_preview = next_milestone["base_sats"] if next_milestone else None
+    current_bonus_sats = current_milestone["base_sats"] if current_milestone else None
 
     level_counts = await get_level_counts(child_id, db)
 

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
+from collections import defaultdict
 import os, io, base64, logging, traceback
 import httpx
 import qrcode
@@ -9,6 +10,7 @@ from app.database import get_db
 from app.models import PayoutResponse, RateResponse
 from app.auth import require_parent
 from app.coingecko import get_btc_rates, czk_to_sats
+from app.routers.streak import get_multiplier_factor
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -34,11 +36,13 @@ async def _approved_unpaid(child_id: int, db) -> list[dict]:
     """Schválené, dosud nevyplacené task completions."""
     async with db.execute(
         """
-        SELECT tc.id, tc.reward_czk, tc.reward_sats
+        SELECT tc.id, tc.reward_czk, tc.base_reward_sats, tc.reward_sats,
+               date(tc.submitted_at) AS day
         FROM   task_completions tc
         WHERE  tc.child_id  = ?
           AND  tc.status    = 'approved'
           AND  tc.payout_id IS NULL
+        ORDER BY tc.submitted_at
         """,
         (child_id,)
     ) as cur:
@@ -62,6 +66,33 @@ async def _approved_streak_bonuses(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db) -> tuple[list[dict], int]:
+    """
+    Pro každý úkol spočítá finální reward_sats s multiplikátorem per-den.
+    Multiplikátor se určí podle celkového počtu schválených úkolů za daný den.
+
+    Vrátí (enriched_rows, total_sats).
+    """
+    # Seskupit úkoly podle dne a spočítat počet per-den
+    day_counts: dict[str, int] = defaultdict(int)
+    for r in rows:
+        day_counts[r["day"]] += 1
+
+    enriched = []
+    total_sats = 0
+
+    for r in rows:
+        day = r["day"]
+        count = day_counts[day]
+        factor = await get_multiplier_factor(child_id, count, db)
+        base = r["base_reward_sats"] if r["base_reward_sats"] is not None else (r["reward_sats"] or 0)
+        final_sats = round(base * factor)
+        enriched.append({**r, "final_sats": final_sats, "multiplier_factor": factor, "day_count": count})
+        total_sats += final_sats
+
+    return enriched, total_sats
+
+
 # ── Endpointy ───────────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC kurz (CZK + USD)")
@@ -83,7 +114,11 @@ async def get_balance(child_id: int, db=Depends(get_db)):
     await _child_or_404(child_id, db)
     rows = await _approved_unpaid(child_id, db)
     streak_rows = await _approved_streak_bonuses(child_id, db)
-    total_sats = sum(r["reward_sats"] or 0 for r in rows) + sum(r["sats"] for r in streak_rows)
+
+    _, task_sats = await _compute_task_sats_with_multiplier(child_id, rows, db)
+    streak_sats = sum(r["sats"] for r in streak_rows)
+    total_sats = task_sats + streak_sats
+
     return PayoutResponse(
         id=None,
         child_id=child_id,
@@ -129,8 +164,12 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     if not rows and not streak_rows:
         raise HTTPException(400, "Žádné schválené nevyplacené odměny")
 
-    total_sats    = sum(r["reward_sats"] or 0 for r in rows) + sum(r["sats"] for r in streak_rows)
-    total_czk     = round(sum(r["reward_czk"] or 0 for r in rows), 2)
+    # Odměny za úkoly s multiplikátorem per-den
+    enriched_rows, task_sats = await _compute_task_sats_with_multiplier(child_id, rows, db)
+    streak_sats = sum(r["sats"] for r in streak_rows)
+    total_sats = task_sats + streak_sats
+    total_czk  = round(sum(r["reward_czk"] or 0 for r in rows), 2)
+
     ln_address    = child["ln_address"]
     payout_method = child["payout_method"] or "ln_address"
     now           = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -163,13 +202,17 @@ async def pay_child(child_id: int, db=Depends(get_db)):
     ) as cur:
         payout_id = (await cur.fetchone())["id"]
 
-    # Označ task completions jako settled
-    if rows:
-        ids_ph = ",".join(["?"] * len(rows))
-        await db.execute(
-            f"UPDATE task_completions SET status='settled', settled_at=?, payout_id=? WHERE id IN ({ids_ph})",
-            [now, payout_id] + [r["id"] for r in rows]
-        )
+    # Označ task completions jako settled a ulož finální sats s multiplikátorem
+    if enriched_rows:
+        for r in enriched_rows:
+            await db.execute(
+                """
+                UPDATE task_completions
+                SET status='settled', settled_at=?, payout_id=?, reward_sats=?
+                WHERE id=?
+                """,
+                (now, payout_id, r["final_sats"], r["id"])
+            )
 
     # Označ streak bonusy jako paid
     if streak_rows:

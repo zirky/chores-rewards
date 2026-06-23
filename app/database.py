@@ -118,6 +118,8 @@ MIGRATIONS = [
     """,
     # v1.2 - sdileny ukol: global daily/weekly limit mezi vsemi detmi
     "ALTER TABLE tasks ADD COLUMN shared INTEGER NOT NULL DEFAULT 0",
+    # v1.3 - multiplikator per-den pri vypplate: ukladame base_reward_sats bez faktoru
+    "ALTER TABLE task_completions ADD COLUMN base_reward_sats INTEGER",
 ]
 
 
