@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 LNBITS_URL       = os.getenv("LNBITS_URL", "https://legend.lnbits.com").rstrip("/")
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
+PAYMENT_DESCRIPTION = "Odměna za domácí práce"
+
 
 # ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -288,19 +290,21 @@ async def pay_child(child_id: int, db=Depends(get_db)):
 
     ln_address    = child["ln_address"]
     payout_method = child["payout_method"] or "ln_address"
+    child_name    = child["name"]
+    memo          = f"{PAYMENT_DESCRIPTION} – {child_name}"
     now           = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
-    print(f"[pay_child] child_id={child_id}, ln_address={ln_address!r}, method={payout_method}, sats={total_sats}", flush=True)
+    print(f"[pay_child] child_id={child_id}, ln_address={ln_address!r}, method={payout_method}, sats={total_sats}, memo={memo!r}", flush=True)
 
     if ln_address and payout_method == "ln_address":
         try:
-            payment_hash = await _pay_ln_address(ln_address, total_sats, child["name"])
+            payment_hash = await _pay_ln_address(ln_address, total_sats, memo)
         except Exception as e:
             print(f"[pay_child ERROR] {e}\n{traceback.format_exc()}", flush=True)
             raise HTTPException(502, f"LNbits platba selhala: {e}")
     else:
         try:
-            payment_hash  = await _create_lnurl_withdraw(total_sats, child["name"])
+            payment_hash  = await _create_lnurl_withdraw(total_sats, memo)
             payout_method = "voucher"
         except Exception as e:
             print(f"[pay_child ERROR voucher] {e}\n{traceback.format_exc()}", flush=True)
@@ -338,7 +342,7 @@ async def pay_child(child_id: int, db=Depends(get_db)):
 
     await db.execute(
         "INSERT INTO audit_log (action, target_id, detail) VALUES ('payout', ?, ?)",
-        (payout_id, f"child={child_id}, sats={total_sats}, method={payout_method}")
+        (payout_id, f"child={child_id}, sats={total_sats}, method={payout_method}, memo={memo!r}")
     )
     await db.commit()
 
@@ -393,7 +397,7 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
 
 # ── LNbits helpers ───────────────────────────────────────────────────────────────────────────────────────
 
-async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -> str:
+async def _pay_ln_address(ln_address: str, amount_sats: int, memo: str) -> str:
     local, domain = ln_address.split("@")
     lnurl_endpoint = f"https://{domain}/.well-known/lnurlp/{local}"
 
@@ -413,33 +417,35 @@ async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -
                 f"({min_sendable//1000}–{max_sendable//1000} sats)"
             )
 
-        cb_r = await client.get(callback, params={"amount": amount_msat, "comment": description[:144]})
+        # comment jde do LNURL callback (zobrazí se příjemci jako komentář k platbě)
+        cb_r = await client.get(callback, params={"amount": amount_msat, "comment": memo[:144]})
         cb_r.raise_for_status()
         invoice_data = cb_r.json()
         payment_request = invoice_data["pr"]
 
+        # memo jde do LNbits jako popis odchozí platby (zobrazí se v historii peněženky)
         pay_r = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
             headers={"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"},
-            json={"out": True, "bolt11": payment_request},
+            json={"out": True, "bolt11": payment_request, "memo": memo[:255]},
             timeout=30.0
         )
         pay_r.raise_for_status()
         return pay_r.json().get("payment_hash", "")
 
 
-async def _create_lnurl_withdraw(amount_sats: int, label: str) -> str:
+async def _create_lnurl_withdraw(amount_sats: int, memo: str) -> str:
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.post(
             f"{LNBITS_URL}/withdraw/api/v1/links",
             headers={"X-Api-Key": LNBITS_ADMIN_KEY, "Content-Type": "application/json"},
             json={
-                "title":       label,
+                "title":            memo,
                 "min_withdrawable": amount_sats,
                 "max_withdrawable": amount_sats,
-                "uses":        1,
-                "wait_time":   1,
-                "is_unique":   True,
+                "uses":             1,
+                "wait_time":        1,
+                "is_unique":        True,
             }
         )
         r.raise_for_status()
