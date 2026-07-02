@@ -108,7 +108,6 @@ const periods = [
   { value: 'all',           label: 'Vše' },
 ]
 
-// --- Dynamické karty podle zvoleného období ---
 const periodStats = computed(() => {
   if (!chartData.value.length) return null
   const data = chartData.value
@@ -119,31 +118,31 @@ const periodStats = computed(() => {
 
   if (period.value === 'week') {
     return [
-      { label: 'Posledních 7 dní', value: totalCzk,            sub: `${totalCount} úkolů` },
+      { label: 'Posledních 7 dní', value: totalCzk,                  sub: `${totalCount} úkolů` },
       { label: 'Průměr / den',     value: +(totalCzk / 7).toFixed(1), sub: 'za 7 dní' },
-      { label: 'Průměr / úkol',    value: avgPerTask,           sub: `${totalCount} úkolů celkem` },
+      { label: 'Průměr / úkol',    value: avgPerTask,                sub: `${totalCount} úkolů celkem` },
     ]
   }
   if (period.value === 'month') {
     return [
-      { label: 'Posledních 30 dní', value: totalCzk,             sub: `${totalCount} úkolů` },
+      { label: 'Posledních 30 dní', value: totalCzk,                   sub: `${totalCount} úkolů` },
       { label: 'Průměr / den',      value: +(totalCzk / 30).toFixed(1), sub: 'za 30 dní' },
-      { label: 'Průměr / úkol',     value: avgPerTask,            sub: `${totalCount} úkolů celkem` },
+      { label: 'Průměr / úkol',     value: avgPerTask,                 sub: `${totalCount} úkolů celkem` },
     ]
   }
   if (period.value === 'current_month') {
-    const months = data.length || 1
+    const days = 365
     return [
-      { label: 'Celkem (12 měs.)',  value: totalCzk,                         sub: `${totalCount} úkolů` },
-      { label: 'Nejlepší měsíc',   value: best?.total_czk ?? 0,              sub: best ? shortLabel(best.label) : '—' },
-      { label: 'Průměr / měsíc',   value: +(totalCzk / months).toFixed(1),  sub: `za ${months} měsíců` },
+      { label: 'Posledních 12 měsíců', value: totalCzk,                     sub: `${totalCount} úkolů` },
+      { label: 'Průměr / den',           value: +(totalCzk / days).toFixed(1), sub: 'za 365 dní' },
+      { label: 'Průměr / úkol',          value: avgPerTask,                   sub: `${totalCount} úkolů celkem` },
     ]
   }
   // all
   return [
-    { label: 'Celkem za vše',   value: totalCzk,   sub: `${totalCount} úkolů` },
-    { label: 'Nejlepší měsíc',  value: best?.total_czk ?? 0, sub: best ? shortLabel(best.label) : '—' },
-    { label: 'Průměr / úkol',   value: avgPerTask,  sub: totalCount ? `z ${totalCount} úkolů` : '' },
+    { label: 'Celkem za vše',  value: totalCzk,              sub: `${totalCount} úkolů` },
+    { label: 'Nejlepší měsíc', value: best?.total_czk ?? 0, sub: best ? shortLabel(best.label) : '—' },
+    { label: 'Průměr / úkol',  value: avgPerTask,            sub: totalCount ? `z ${totalCount} úkolů` : '' },
   ]
 })
 
