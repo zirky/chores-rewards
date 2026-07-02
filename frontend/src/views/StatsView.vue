@@ -24,7 +24,7 @@
           <div v-if="periodStats" class="summary-stack">
             <div class="stat-card" v-for="(s, i) in periodStats" :key="i">
               <div class="stat-label">{{ s.label }}</div>
-              <div class="stat-value">{{ fmt(s.value) }} Kč</div>
+              <div class="stat-value">{{ fmtVal(s.value, s.decimals) }} Kč</div>
               <div class="stat-sub">{{ s.sub }}</div>
             </div>
           </div>
@@ -114,42 +114,48 @@ const periodStats = computed(() => {
   const totalCzk   = data.reduce((s, d) => s + (d.total_czk || 0), 0)
   const totalCount = data.reduce((s, d) => s + (d.count    || 0), 0)
   const best       = [...data].sort((a, b) => b.total_czk - a.total_czk)[0]
-  const avgPerTask = totalCount ? +(totalCzk / totalCount).toFixed(1) : 0
+  const avgPerTask = totalCount ? +(totalCzk / totalCount).toFixed(2) : 0
 
   if (period.value === 'week') {
     return [
-      { label: 'Posledních 7 dní', value: totalCzk,                  sub: `${totalCount} úkolů` },
-      { label: 'Průměr / den',     value: +(totalCzk / 7).toFixed(1), sub: 'za 7 dní' },
-      { label: 'Průměr / úkol',    value: avgPerTask,                sub: `${totalCount} úkolů celkem` },
+      { label: 'Posledních 7 dní', value: totalCzk,                   sub: `${totalCount} úkolů`, decimals: 0 },
+      { label: 'Průměr / den',     value: +(totalCzk / 7).toFixed(2),  sub: 'za 7 dní',           decimals: 2 },
+      { label: 'Průměr / úkol',    value: avgPerTask,                  sub: `${totalCount} úkolů celkem`, decimals: 2 },
     ]
   }
   if (period.value === 'month') {
     return [
-      { label: 'Posledních 30 dní', value: totalCzk,                   sub: `${totalCount} úkolů` },
-      { label: 'Průměr / den',      value: +(totalCzk / 30).toFixed(1), sub: 'za 30 dní' },
-      { label: 'Průměr / úkol',     value: avgPerTask,                 sub: `${totalCount} úkolů celkem` },
+      { label: 'Posledních 30 dní', value: totalCzk,                    sub: `${totalCount} úkolů`, decimals: 0 },
+      { label: 'Průměr / den',      value: +(totalCzk / 30).toFixed(2), sub: 'za 30 dní',          decimals: 2 },
+      { label: 'Průměr / úkol',     value: avgPerTask,                  sub: `${totalCount} úkolů celkem`, decimals: 2 },
     ]
   }
   if (period.value === 'current_month') {
-    const days = 365
     return [
-      { label: 'Posledních 12 měsíců', value: totalCzk,                     sub: `${totalCount} úkolů` },
-      { label: 'Průměr / den',           value: +(totalCzk / days).toFixed(1), sub: 'za 365 dní' },
-      { label: 'Průměr / úkol',          value: avgPerTask,                   sub: `${totalCount} úkolů celkem` },
+      { label: 'Posledních 12 měsíců', value: totalCzk,                      sub: `${totalCount} úkolů`, decimals: 0 },
+      { label: 'Průměr / den',           value: +(totalCzk / 365).toFixed(2), sub: 'za 365 dní',        decimals: 2 },
+      { label: 'Průměr / úkol',          value: avgPerTask,                   sub: `${totalCount} úkolů celkem`, decimals: 2 },
     ]
   }
   // all
   return [
-    { label: 'Celkem za vše',  value: totalCzk,              sub: `${totalCount} úkolů` },
-    { label: 'Nejlepší měsíc', value: best?.total_czk ?? 0, sub: best ? shortLabel(best.label) : '—' },
-    { label: 'Průměr / úkol',  value: avgPerTask,            sub: totalCount ? `z ${totalCount} úkolů` : '' },
+    { label: 'Celkem za vše',  value: totalCzk,              sub: `${totalCount} úkolů`,       decimals: 0 },
+    { label: 'Nejlepší měsíc', value: best?.total_czk ?? 0, sub: best ? shortLabel(best.label) : '—', decimals: 0 },
+    { label: 'Průměr / úkol',  value: avgPerTask,            sub: totalCount ? `z ${totalCount} úkolů` : '', decimals: 2 },
   ]
 })
 
+// fmt bez desetinných míst (pro tabulku a graf)
 function fmt(val) {
   if (val == null) return '0'
   return Number(val).toLocaleString('cs-CZ', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 }
+// fmtVal s volitelnou přesností pro karty
+function fmtVal(val, decimals = 0) {
+  if (val == null) return '0'
+  return Number(val).toLocaleString('cs-CZ', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+}
+
 function shortLabel(label) {
   if (!label) return ''
   if (/^\d{4}-\d{2}$/.test(label)) {
