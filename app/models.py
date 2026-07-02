@@ -96,6 +96,14 @@ class PayoutResponse(BaseModel):
     ln_payment_hash: Optional[str] = None
     paid_at: Optional[str] = None
 
+    # --- Preview pole (neovlivňují logiku výplaty) ---
+    # Aktuálně schváleno bez multiplikátoru (base součet)
+    approved_base_sats: Optional[int] = None
+    # Kolik sats přidá multiplikátor nad base (odhad)
+    estimated_multiplier_bonus_sats: Optional[int] = None
+    # Schválené streak bonusy k výplatě
+    approved_bonus_sats: Optional[int] = None
+
 
 # --- CoinGecko ---
 
