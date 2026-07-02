@@ -269,6 +269,27 @@ async def get_pending_bonuses(child_id: int, db=Depends(get_db)):
     return [dict(r) for r in rows]
 
 
+@router.get(
+    "/history/{child_id}",
+    summary="Historie výplat dítěte (rodič)",
+    dependencies=[Depends(require_parent)]
+)
+async def get_payout_history(child_id: int, db=Depends(get_db)):
+    """Vrátí seznam všech provedených výplat pro dané dítě, seřazených od nejnovější."""
+    await _child_or_404(child_id, db)
+    async with db.execute(
+        """
+        SELECT id, child_id, total_sats, total_czk, status, payout_method, paid_at
+        FROM payouts
+        WHERE child_id = ?
+        ORDER BY paid_at DESC
+        """,
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
+
+
 @router.post(
     "/pay/{child_id}",
     response_model=PayoutResponse,
