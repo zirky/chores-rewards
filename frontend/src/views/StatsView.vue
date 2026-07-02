@@ -21,21 +21,11 @@
       <div class="stats-layout">
         <!-- LEVÝ SLOUPEC -->
         <div class="stats-left">
-          <div v-if="summary" class="summary-stack">
-            <div class="stat-card">
-              <div class="stat-label">Tento měsíc</div>
-              <div class="stat-value">{{ fmt(summary.this_month?.czk) }} Kč</div>
-              <div class="stat-sub">{{ summary.this_month?.count ?? 0 }} úkolů</div>
-            </div>
-            <div class="stat-card">
-              <div class="stat-label">Celkem za vše</div>
-              <div class="stat-value">{{ fmt(summary.overall?.total_czk) }} Kč</div>
-              <div class="stat-sub">{{ summary.overall?.total_completions ?? 0 }} úkolů</div>
-            </div>
-            <div class="stat-card">
-              <div class="stat-label">Průměr / úkol</div>
-              <div class="stat-value">{{ fmt(summary.overall?.avg_czk_per_task) }} Kč</div>
-              <div class="stat-sub">od {{ summary.overall?.first_completion ?? '—' }}</div>
+          <div v-if="periodStats" class="summary-stack">
+            <div class="stat-card" v-for="(s, i) in periodStats" :key="i">
+              <div class="stat-label">{{ s.label }}</div>
+              <div class="stat-value">{{ fmt(s.value) }} Kč</div>
+              <div class="stat-sub">{{ s.sub }}</div>
             </div>
           </div>
 
@@ -98,8 +88,8 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue'
-import { getEarnings, getStatsSummary } from '../api.js'
+import { ref, computed, watch, onMounted } from 'vue'
+import { getEarnings } from '../api.js'
 
 const props = defineProps({
   children:       { type: Array,  default: () => [] },
@@ -109,7 +99,6 @@ const props = defineProps({
 const activeChildId = ref(props.initialChildId)
 const period        = ref('current_month')
 const chartData     = ref([])
-const summary       = ref(null)
 const loading       = ref(false)
 
 const periods = [
@@ -118,6 +107,45 @@ const periods = [
   { value: 'current_month', label: '12 měs.' },
   { value: 'all',           label: 'Vše' },
 ]
+
+// --- Dynamické karty podle zvoleného období ---
+const periodStats = computed(() => {
+  if (!chartData.value.length) return null
+  const data = chartData.value
+  const totalCzk   = data.reduce((s, d) => s + (d.total_czk || 0), 0)
+  const totalCount = data.reduce((s, d) => s + (d.count    || 0), 0)
+  const best       = [...data].sort((a, b) => b.total_czk - a.total_czk)[0]
+  const avgPerTask = totalCount ? +(totalCzk / totalCount).toFixed(1) : 0
+
+  if (period.value === 'week') {
+    return [
+      { label: 'Posledních 7 dní', value: totalCzk,            sub: `${totalCount} úkolů` },
+      { label: 'Průměr / den',     value: +(totalCzk / 7).toFixed(1), sub: 'za 7 dní' },
+      { label: 'Průměr / úkol',    value: avgPerTask,           sub: `${totalCount} úkolů celkem` },
+    ]
+  }
+  if (period.value === 'month') {
+    return [
+      { label: 'Posledních 30 dní', value: totalCzk,             sub: `${totalCount} úkolů` },
+      { label: 'Průměr / den',      value: +(totalCzk / 30).toFixed(1), sub: 'za 30 dní' },
+      { label: 'Průměr / úkol',     value: avgPerTask,            sub: `${totalCount} úkolů celkem` },
+    ]
+  }
+  if (period.value === 'current_month') {
+    const months = data.length || 1
+    return [
+      { label: 'Celkem (12 měs.)',  value: totalCzk,                         sub: `${totalCount} úkolů` },
+      { label: 'Nejlepší měsíc',   value: best?.total_czk ?? 0,              sub: best ? shortLabel(best.label) : '—' },
+      { label: 'Průměr / měsíc',   value: +(totalCzk / months).toFixed(1),  sub: `za ${months} měsíců` },
+    ]
+  }
+  // all
+  return [
+    { label: 'Celkem za vše',   value: totalCzk,   sub: `${totalCount} úkolů` },
+    { label: 'Nejlepší měsíc',  value: best?.total_czk ?? 0, sub: best ? shortLabel(best.label) : '—' },
+    { label: 'Průměr / úkol',   value: avgPerTask,  sub: totalCount ? `z ${totalCount} úkolů` : '' },
+  ]
+})
 
 function fmt(val) {
   if (val == null) return '0'
@@ -150,17 +178,12 @@ async function loadData() {
   } catch { chartData.value = [] }
   finally { loading.value = false }
 }
-async function loadSummary() {
-  if (!activeChildId.value) return
-  try { summary.value = await getStatsSummary(activeChildId.value) }
-  catch { summary.value = null }
-}
 function selectChild(id) { activeChildId.value = id }
 function setPeriod(p)    { period.value = p }
 
-watch(activeChildId, () => { loadData(); loadSummary() })
+watch(activeChildId, loadData)
 watch(period, loadData)
-onMounted(() => { if (activeChildId.value) { loadData(); loadSummary() } })
+onMounted(() => { if (activeChildId.value) loadData() })
 </script>
 
 <style scoped>
@@ -202,6 +225,7 @@ onMounted(() => { if (activeChildId.value) { loadData(); loadSummary() } })
   padding: 1rem 1.25rem;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
+  transition: box-shadow 0.2s;
 }
 .stat-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.3rem; }
 .stat-value { font-size: 1.6rem; font-weight: 700; color: var(--text); line-height: 1.1; }
