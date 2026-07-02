@@ -91,17 +91,48 @@
       <ChoreList v-else :tasks="tasks" :childId="childId" @submitted="onSubmitted" />
     </div>
 
+    <!-- SATY — rozpad na složky -->
     <div class="card stats">
       <h2>⚡ Mé saty</h2>
       <div class="stat-row">
-        <div class="stat"><span class="stat-value">{{ pendingCount }}</span><span class="stat-label">Čeká na schválení</span></div>
+
+        <!-- 1. Čeká na schválení -->
         <div class="stat">
-          <span class="stat-value">{{ approvedSats }}</span>
-          <span class="stat-label">Sats ke proplacení</span>
-          <span v-if="hasMultiplier" class="stat-multi-hint">vč. multiplikátoru ✨</span>
+          <span class="stat-value">{{ pendingCount }}</span>
+          <span class="stat-label">Čeká na schválení</span>
         </div>
-        <div class="stat"><span class="stat-value">{{ approvedCzk }} Kč</span><span class="stat-label">Schváleno (nevyplaceno)</span></div>
-        <div class="stat"><span class="stat-value settled">{{ settledSats }}</span><span class="stat-label">Celkem vyplaceno (sats)</span></div>
+
+        <!-- 2. Aktuálně schváleno (base, bez multiplikátoru) -->
+        <div class="stat">
+          <span class="stat-value">{{ baseSats }}</span>
+          <span class="stat-label">Aktuálně schváleno</span>
+        </div>
+
+        <!-- 3. Odhad po multiplikátoru (zobrazit jen pokud > 0) -->
+        <div class="stat" v-if="multiplierBonusSats > 0">
+          <span class="stat-value stat-value--bonus">+{{ multiplierBonusSats }}</span>
+          <span class="stat-label">Odhad multiplikátoru ✨</span>
+        </div>
+
+        <!-- 4. Streak bonusy schválené (zobrazit jen pokud > 0) -->
+        <div class="stat" v-if="bonusSats > 0">
+          <span class="stat-value stat-value--bonus">+{{ bonusSats }}</span>
+          <span class="stat-label">Streak bonusy 🔥</span>
+        </div>
+
+        <!-- 5. Celkem ke proplacení (= total_sats z API = base*mult + bonusy) -->
+        <div class="stat stat--total">
+          <span class="stat-value stat-value--total">{{ totalSats }}</span>
+          <span class="stat-label">Celkem ke proplacení</span>
+          <span class="stat-czk">≈ {{ approvedCzk }} Kč</span>
+        </div>
+
+        <!-- 6. Celkem vyplaceno -->
+        <div class="stat">
+          <span class="stat-value settled">{{ settledSats }}</span>
+          <span class="stat-label">Celkem vyplaceno (sats)</span>
+        </div>
+
       </div>
     </div>
 
@@ -207,19 +238,14 @@ function statusLabel(s) { return { submitted: 'Čeká', approved: 'Schváleno', 
 
 const pendingCount = computed(() => history.value.filter(c => c.status === 'submitted').length)
 
-// Sats ke proplacení — z /balance endpointu (obsahuje multiplikátor), fallback na raw součet
-const approvedSats = computed(() => {
-  if (balanceData.value?.total_sats != null) return balanceData.value.total_sats
-  return history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
-})
-
-// Zobraz hint pokud balance vrátil vyšší hodnotu než raw součet (multiplikátor se projevil)
-const rawApprovedSats = computed(() =>
-  history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
+// Nová pole z /balance — approved_base_sats, estimated_multiplier_bonus_sats, approved_bonus_sats
+const baseSats = computed(() =>
+  balanceData.value?.approved_base_sats
+    ?? history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_sats || 0), 0)
 )
-const hasMultiplier = computed(() =>
-  balanceData.value?.total_sats != null && balanceData.value.total_sats > rawApprovedSats.value
-)
+const multiplierBonusSats = computed(() => balanceData.value?.estimated_multiplier_bonus_sats ?? 0)
+const bonusSats           = computed(() => balanceData.value?.approved_bonus_sats ?? 0)
+const totalSats           = computed(() => balanceData.value?.total_sats ?? (baseSats.value + multiplierBonusSats.value + bonusSats.value))
 
 const approvedCzk  = computed(() => history.value.filter(c => c.status === 'approved').reduce((s, c) => s + (c.reward_czk  || 0), 0).toFixed(2))
 const settledSats  = computed(() => history.value.filter(c => c.status === 'settled' ).reduce((s, c) => s + (c.reward_sats || 0), 0))
@@ -328,12 +354,27 @@ const settledSats  = computed(() => history.value.filter(c => c.status === 'sett
 .table th { text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-strong); color: var(--text-muted); }
 .table td { padding: 0.5rem; border-bottom: 1px solid var(--table-row-sep); color: var(--text); }
 
-.stats .stat-row { display: flex; gap: 1.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
+/* Stats sekce */
+.stats .stat-row {
+  display: flex;
+  gap: 1.5rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
 .stat { display: flex; flex-direction: column; gap: 0.15rem; min-width: 100px; }
-.stat-value  { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
+.stat-value        { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
 .stat-value.settled { color: var(--info-text); }
-.stat-label  { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
-.stat-multi-hint { font-size: 0.72rem; color: var(--success-text, #4caf50); margin-top: 0.1rem; }
+.stat-value--bonus  { color: var(--success-text, #4caf50); font-size: 1.5rem; }
+.stat-value--total  { color: var(--accent); font-size: 2rem; }
+.stat-label        { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-czk          { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.1rem; }
+
+/* Celkem — vizuálně odlišeno */
+.stat--total {
+  padding-left: 1.25rem;
+  border-left: 2px solid var(--border);
+}
 
 .skeleton-list { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.5rem 0; }
 .skeleton-row  {
