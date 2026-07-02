@@ -19,7 +19,7 @@ LNBITS_URL       = os.getenv("LNBITS_URL", "https://legend.lnbits.com").rstrip("
 LNBITS_ADMIN_KEY = os.getenv("LNBITS_ADMIN_KEY", "")
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
 async def _child_or_404(child_id: int, db):
     async with db.execute(
@@ -66,9 +66,24 @@ async def _approved_streak_bonuses(child_id: int, db) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+async def _pending_streak_bonuses(child_id: int, db) -> list[dict]:
+    """Streak bonusy ve stavu 'pending' — čekají na schválení rodiče."""
+    async with db.execute(
+        """
+        SELECT id, streak_days, sats
+        FROM   streak_bonuses
+        WHERE  child_id = ?
+          AND  status   = 'pending'
+        """,
+        (child_id,)
+    ) as cur:
+        rows = await cur.fetchall()
+    return [dict(r) for r in rows]
+
+
 async def _get_day_counts_from_history(child_id: int, days: set[str], db) -> dict[str, int]:
     """
-    Vrátí {day_iso: count} — celkový počet SCHVÁLENÝCH úkolů za každý den z celé DB historie.
+    Vrátí {day_iso: count} — celkový počet SCHVáLENÝCH úkolů za každý den z celé DB historie.
     Počítá status IN ('approved', 'settled') aby zahrnul i dříve vyplacené dny.
     Multiplikátor tak závisí na skutečném počtu splněných úkolů v daný den,
     nikoli jen na aktuální frontě výplaty.
@@ -97,8 +112,8 @@ async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db
 
     tasks_per_day = celkový počet schválených úkolů v daný den (z celé DB historie),
     nikoli jen počet úkolů aktuálně ve frontě k výplatě. Tím je zajištěno:
-      - Opožděné schválení úkolu nezmění multiplikátor ostatních úkolů daného dne.
-      - Více výplat za stejný den neovlivní výsledný faktor.
+      - Opozděné schválení úkolu nezmění multiplikátor ostatních úkolů daného dne.
+      - Více výplat za stejný den neovliví výsledný faktor.
     """
     unique_days = {r["day"] for r in rows}
     day_counts = await _get_day_counts_from_history(child_id, unique_days, db)
@@ -118,6 +133,44 @@ async def _compute_task_sats_with_multiplier(child_id: int, rows: list[dict], db
     return enriched, total_sats
 
 
+async def _compute_balance_breakdown(child_id: int, db) -> dict:
+    """
+    Vrátí rozpad zůstatku pro preview v UI (dětě i rodič).
+
+    Položky:
+      approved_base_sats              – čistá schválená částka (bez multiplikátoru)
+      estimated_multiplier_bonus_sats – kolik přidá multiplikátor nad base (odhad)
+      approved_bonus_sats             – schválené streak bonusy k výplatě
+      pending_bonus_sats              – streak bonusy čekající na schválení rodiče
+      total_with_multiplier_sats      – vše dohromady (base * faktor + schválené bonusy)
+    """
+    rows = await _approved_unpaid(child_id, db)
+    streak_approved = await _approved_streak_bonuses(child_id, db)
+    streak_pending  = await _pending_streak_bonuses(child_id, db)
+
+    base_sats = sum(
+        (r["base_reward_sats"] if r["base_reward_sats"] is not None else (r["reward_sats"] or 0))
+        for r in rows
+    )
+    _, task_sats_with_multi = await _compute_task_sats_with_multiplier(child_id, rows, db)
+    multiplier_bonus = task_sats_with_multi - base_sats
+
+    approved_bonus_sats = sum(r["sats"] for r in streak_approved)
+    pending_bonus_sats  = sum(r["sats"] for r in streak_pending)
+
+    return {
+        "approved_base_sats":              base_sats,
+        "estimated_multiplier_bonus_sats": multiplier_bonus,
+        "approved_bonus_sats":             approved_bonus_sats,
+        "pending_bonus_sats":              pending_bonus_sats,
+        "total_with_multiplier_sats":      task_sats_with_multi + approved_bonus_sats,
+        "pending_count_tasks":             len(rows),
+        "pending_count_bonuses_approved":  len(streak_approved),
+        "pending_count_bonuses_pending":   len(streak_pending),
+        "total_czk":                       round(sum(r["reward_czk"] or 0 for r in rows), 2),
+    }
+
+
 # ── Endpointy ────────────────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/rate", response_model=RateResponse, summary="Aktuální BTC kurz (CZK + USD)")
@@ -132,30 +185,65 @@ async def get_rate():
 @router.get(
     "/balance/{child_id}",
     response_model=PayoutResponse,
-    summary="Nevyplacený zůstatek dítěte (bez autentizace — čtení pouze)",
+    summary="Nevyplacený zůstatek dítěte včetně preview multiplikátoru (bez autentizace)",
 )
 async def get_balance(child_id: int, db=Depends(get_db)):
     """
     Veřejný endpoint — přístupný bez parent tokenu.
-    Vrací pouze agregované součty (total_sats, total_czk, pending_count),
-    žádná citlivá data nejsou vystavena.
+    Vrací agrétové součty + preview rozpad pro zobrazeni v UI dítěte:
+      - total_sats              → celá částka k výplatě (base * multi + schválené bonusy)
+      - approved_base_sats      → Aktuálně schváleno (bez multiplikátoru)
+      - estimated_multiplier_bonus_sats → Bonus od multiplikátoru nad base
+      - approved_bonus_sats     → Schválené streak bonusy
     """
     await _child_or_404(child_id, db)
-    rows = await _approved_unpaid(child_id, db)
-    streak_rows = await _approved_streak_bonuses(child_id, db)
-
-    _, task_sats = await _compute_task_sats_with_multiplier(child_id, rows, db)
-    streak_sats = sum(r["sats"] for r in streak_rows)
-    total_sats = task_sats + streak_sats
+    bd = await _compute_balance_breakdown(child_id, db)
 
     return PayoutResponse(
         id=None,
         child_id=child_id,
-        total_sats=total_sats,
-        total_czk=round(sum(r["reward_czk"] or 0 for r in rows), 2),
-        pending_count=len(rows) + len(streak_rows),
+        total_sats=bd["total_with_multiplier_sats"],
+        total_czk=bd["total_czk"],
+        pending_count=bd["pending_count_tasks"] + bd["pending_count_bonuses_approved"],
         status="open",
+        approved_base_sats=bd["approved_base_sats"],
+        estimated_multiplier_bonus_sats=bd["estimated_multiplier_bonus_sats"],
+        approved_bonus_sats=bd["approved_bonus_sats"],
     )
+
+
+@router.get(
+    "/balance-detail/{child_id}",
+    summary="Detailní rozpad zůstatku pro rodiče (likvidita peňaženky)",
+    dependencies=[Depends(require_parent)]
+)
+async def get_balance_detail(child_id: int, db=Depends(get_db)):
+    """
+    Rodičský endpoint — plný rozpad zůstatku pro plánování likvidity:
+
+      approved_base_sats              – Aktuálně schváleno (bez multiplikátoru)
+      estimated_multiplier_bonus_sats – Odhad bonusu od multiplikátoru
+      approved_bonus_sats             – Schválené streak bonusy (připraveny k výplatě)
+      pending_bonus_sats              – Streak bonusy čekající na tvoše schválení
+      total_with_multiplier_sats      – Odhad celkem k výplatě (bez pending bonusů)
+      total_including_pending_sats    – Odhad celkem včetně pending bonusů (worst case)
+    """
+    await _child_or_404(child_id, db)
+    bd = await _compute_balance_breakdown(child_id, db)
+
+    return {
+        "child_id":                       child_id,
+        "approved_base_sats":             bd["approved_base_sats"],
+        "estimated_multiplier_bonus_sats": bd["estimated_multiplier_bonus_sats"],
+        "approved_bonus_sats":            bd["approved_bonus_sats"],
+        "pending_bonus_sats":             bd["pending_bonus_sats"],
+        "total_with_multiplier_sats":     bd["total_with_multiplier_sats"],
+        "total_including_pending_sats":   bd["total_with_multiplier_sats"] + bd["pending_bonus_sats"],
+        "total_czk":                      bd["total_czk"],
+        "pending_count_tasks":            bd["pending_count_tasks"],
+        "pending_count_bonuses_approved": bd["pending_count_bonuses_approved"],
+        "pending_count_bonuses_pending":  bd["pending_count_bonuses_pending"],
+    }
 
 
 @router.get(
@@ -303,7 +391,7 @@ async def check_payment_status(payout_id: int, db=Depends(get_db)):
     return {**payout, "lnbits_confirmed": confirmed if payout["payout_method"] == "ln_address" else None}
 
 
-# ── LNbits helpers ──────────────────────────────────────────────────────────────────────────────
+# ── LNbits helpers ───────────────────────────────────────────────────────────────────────────────────────
 
 async def _pay_ln_address(ln_address: str, amount_sats: int, description: str) -> str:
     local, domain = ln_address.split("@")
