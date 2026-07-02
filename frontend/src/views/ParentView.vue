@@ -344,12 +344,41 @@
         <div v-for="child in activeChildren" :key="child.id" class="child-payout-row">
           <div class="child-info">
             <strong>{{ child.name }}</strong>
-            <span class="muted" v-if="balances[child.id]">
-              {{ balances[child.id].pending_count }} schválených
-              &middot; {{ balances[child.id].total_sats }} sats
-              &middot; {{ balances[child.id].total_czk }} CZK
-            </span>
+
+            <!-- Nový rozpad balance -->
+            <template v-if="balances[child.id]">
+              <div class="payout-breakdown">
+                <!-- Base -->
+                <span class="pb-item">
+                  <span class="pb-label">Schváleno</span>
+                  <span class="pb-val">{{ balances[child.id].approved_base_sats ?? balances[child.id].total_sats }} sats</span>
+                </span>
+                <!-- Multiplikátor — jen pokud > 0 -->
+                <template v-if="(balances[child.id].estimated_multiplier_bonus_sats ?? 0) > 0">
+                  <span class="pb-sep">+</span>
+                  <span class="pb-item">
+                    <span class="pb-label">Multiplikátor ✨</span>
+                    <span class="pb-val pb-val--bonus">{{ balances[child.id].estimated_multiplier_bonus_sats }} sats</span>
+                  </span>
+                </template>
+                <!-- Streak bonusy — jen pokud > 0 -->
+                <template v-if="(balances[child.id].approved_bonus_sats ?? 0) > 0">
+                  <span class="pb-sep">+</span>
+                  <span class="pb-item">
+                    <span class="pb-label">Bonusy 🔥</span>
+                    <span class="pb-val pb-val--bonus">{{ balances[child.id].approved_bonus_sats }} sats</span>
+                  </span>
+                </template>
+                <!-- Celkem -->
+                <span class="pb-sep">=</span>
+                <span class="pb-item pb-item--total">
+                  <span class="pb-label">Celkem</span>
+                  <span class="pb-val pb-val--total">{{ balances[child.id].total_sats }} sats &middot; {{ balances[child.id].total_czk }} CZK</span>
+                </span>
+              </div>
+            </template>
             <span class="muted" v-else>Načítám…</span>
+
             <span v-if="child.payout_method === 'ln_address' && child.ln_address && child.ln_address !== 'string'" class="addr">&#x26A1; {{ child.ln_address }}</span>
             <span v-else class="addr voucher-label">&#x1F4F1; Voucher (QR kód)</span>
           </div>
@@ -759,17 +788,56 @@ function showToast(msg, type = 'ok') {
 .actions { display: flex; gap: 0.4rem; flex-wrap: nowrap; align-items: center; }
 .submitted-date { font-size: 0.85rem; color: var(--text-muted); white-space: nowrap; }
 
-/* Extra-small button variant for tight table cells */
 .btn-xs {
   font-size: 0.78rem;
   padding: 0.2rem 0.45rem;
   line-height: 1.4;
 }
 
-.child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+.child-payout-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border); gap: 1rem; }
 .child-payout-row:last-child { border-bottom: none; }
-.child-info { display: flex; flex-direction: column; gap: 0.2rem; }
+.child-info { display: flex; flex-direction: column; gap: 0.2rem; flex: 1; min-width: 0; }
 .child-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+
+/* Payout breakdown */
+.payout-breakdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+.pb-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+.pb-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  line-height: 1;
+}
+.pb-val {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.pb-val--bonus { color: var(--success-text, #4caf50); }
+.pb-val--total { color: var(--accent); font-size: 0.95rem; }
+.pb-item--total .pb-label { color: var(--text-muted); }
+.pb-sep {
+  font-size: 0.9rem;
+  color: var(--text-faint);
+  font-weight: 700;
+  align-self: flex-end;
+  padding-bottom: 0.05rem;
+}
+
+.child-payout-row .btn { white-space: nowrap; flex-shrink: 0; }
 
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
 .modal {
@@ -896,7 +964,6 @@ function showToast(msg, type = 'ok') {
 /* Emoji picker */
 .emoji-wrap { position: relative; flex-shrink: 0; }
 .emoji-btn {
-  /* auto-width so multi-emoji icons (🔥🔥🔥) are never clipped */
   min-width: 3.2rem;
   width: auto;
   height: 2.8rem;
@@ -961,8 +1028,6 @@ function showToast(msg, type = 'ok') {
 .method-badge { font-size: 0.78rem; padding: 0.1rem 0.5rem; border-radius: 9999px; background: var(--surface-2); color: var(--text-muted); font-weight: 500; }
 .method-badge.ln_address { background: var(--ln-bg); color: var(--ln-color); }
 .method-badge.voucher    { background: var(--warn-bg); color: var(--warn-text); }
-
-.child-payout-row .btn { white-space: nowrap; }
 
 .qr-modal {
   background: var(--surface); color: var(--text); border-radius: 16px; padding: 2rem;
