@@ -1,9 +1,6 @@
 import { ref, computed } from 'vue'
 import { getStreakStatus } from '../api.js'
 
-// Sekvence ranků synchronizovaná s backendem
-const RANK_SEQUENCE = ['Začátečník', 'Pilný', 'Zapálený', 'Cimrman', 'Chuck Norris']
-
 export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}) {
   const streak        = ref(0)
   const rank          = ref({ icon: '💤', label: 'Žádný streak' })
@@ -11,7 +8,7 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
   const bonusPreview  = ref(0)
   const daysData      = ref([])
   const monthRuns     = ref(0)
-  const levelCounts   = ref([])   // [{ label, icon, count }, ...] — všechny úrovně
+  const levelCounts   = ref([])   // [{ label, icon, count }, ...] — všechny úrovně, seřazené Začátečník→nejvyšší
   const loading       = ref(false)
   const error         = ref(null)
 
@@ -35,9 +32,16 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
     return 'dní v řadě'
   })
 
+  // nextRankLabel se odvozuje ze serverových dat (levelCounts), nikoliv z hardcoded pole.
+  // levelCounts je seřazeno od nejnižší po nejvyšší úroveň (Začátečník → nejvyšší).
+  // Hledáme aktuální rank a vrátíme label té o jednu vyšší.
   const nextRankLabel = computed(() => {
-    const idx = RANK_SEQUENCE.indexOf(rank.value.label)
-    return idx >= 0 && idx < RANK_SEQUENCE.length - 1 ? RANK_SEQUENCE[idx + 1] : null
+    const levels = levelCounts.value
+    if (!levels.length) return null
+    const currentLabel = rank.value.label
+    const idx = levels.findIndex(l => l.label === currentLabel)
+    if (idx >= 0 && idx < levels.length - 1) return levels[idx + 1].label
+    return null
   })
 
   const maxCount = computed(() => {
