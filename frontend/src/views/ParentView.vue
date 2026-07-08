@@ -233,7 +233,7 @@
                   <span class="muted" v-else>&#8211;</span>
                 </td>
                 <td>
-                  <span v-if="task.is_shared" class="badge badge-shared">&#x1F465; Sdílený</span>
+                  <span v-if="task.shared" class="badge badge-shared">&#x1F465; Sdílený</span>
                   <span v-else class="muted">&#8211;</span>
                 </td>
                 <td><span :class="task.active ? 'badge badge-paid' : 'badge badge-failed'">{{ task.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
@@ -648,7 +648,8 @@ function openTaskForm(task) {
   if (task) {
     taskForm.id = task.id; taskForm.title = task.title; taskForm.reward_czk = task.reward_czk
     taskForm.daily_limit = task.daily_limit ?? 1; taskForm.weekly_limit = task.weekly_limit ?? 0
-    taskForm.is_shared = task.is_shared ?? false
+    // FIX: API vrací pole 'shared' (ne 'is_shared')
+    taskForm.is_shared = task.shared ?? false
     taskForm.active = task.active
   } else {
     taskForm.id = null; taskForm.title = ''; taskForm.reward_czk = 5
@@ -665,7 +666,8 @@ async function saveTask() {
     reward_czk: taskForm.reward_czk,
     daily_limit: taskForm.daily_limit,
     weekly_limit: taskForm.weekly_limit,
-    is_shared: taskForm.is_shared,
+    // FIX: backend očekává klíč 'shared', ne 'is_shared'
+    shared: taskForm.is_shared,
     ...(taskForm.id ? { active: taskForm.active } : {})
   }
   try {
