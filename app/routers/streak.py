@@ -1,11 +1,18 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import require_parent
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List
 from app.database import get_db
 from datetime import date, timedelta
 
 router = APIRouter()
+
+# ---------------------------------------------------------------------------
+# Konfigurace lookbacku pro streak
+# ---------------------------------------------------------------------------
+
+STREAK_LOOKBACK_DAYS = int(os.getenv("STREAK_LOOKBACK_DAYS", "0"))
 
 # ---------------------------------------------------------------------------
 # Pydantic modely
@@ -121,6 +128,35 @@ async def ensure_default_config(child_id: int, db):
 
     await _ensure_default_rank_labels(child_id, db)
     await db.commit()
+
+
+async def get_streak_since_date(child_id: int, db) -> date:
+    """
+    Vrátí datum, od kterého se má počítat streak:
+    - pokud je STREAK_LOOKBACK_DAYS > 0, použije se today - N dní
+    - jinak se použije první den s approved/settled aktivitou
+    - fallback je dnešek
+    """
+    today = date.today()
+
+    if STREAK_LOOKBACK_DAYS > 0:
+        return today - timedelta(days=STREAK_LOOKBACK_DAYS)
+
+    async with db.execute(
+        """
+        SELECT MIN(date(submitted_at)) AS first_day
+        FROM task_completions
+        WHERE child_id = ?
+          AND status IN ('approved', 'settled')
+        """,
+        (child_id,)
+    ) as cur:
+        row = await cur.fetchone()
+
+    if row and row["first_day"]:
+        return date.fromisoformat(row["first_day"])
+
+    return today
 
 
 async def get_approved_days_in_window(child_id: int, since: date, db) -> dict:
@@ -248,7 +284,7 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     Tato funkce se vola po kazdem schvaleni tasku.
     """
     today = date.today()
-    since = today - timedelta(days=180)
+    since = await get_streak_since_date(child_id, db)
 
     approved_days = await get_approved_days_in_window(child_id, since, db)
     if not approved_days:
@@ -261,7 +297,6 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
         if not run.get("closed", False):
             continue
 
-        # Pouze nejvyšší milestone pro tento run (bez kumulace)
         best = await get_best_milestone_for_run(child_id, run["days"], db)
         if not best:
             continue
@@ -287,7 +322,7 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
 
 async def compute_streak(child_id: int, db):
     today = date.today()
-    since = today - timedelta(days=180)
+    since = await get_streak_since_date(child_id, db)
 
     approved_days = await get_approved_days_in_window(child_id, since, db)
     pending_days = await get_pending_days_in_window(child_id, since, db)
@@ -408,13 +443,15 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     else:
         streak_info = await compute_streak(child_id, db)
 
+    # aktualizace bonusů pro uzavřené runy
+    await _write_streak_bonuses_for_closed_runs(child_id, db)
+
     streak = streak_info["current_streak"]
     rank_levels = await _get_rank_levels(child_id, db)
     rank = _get_rank_from_levels(streak, rank_levels)
     next_milestone = await get_next_milestone(child_id, streak, db)
     current_milestone = await get_current_milestone(child_id, streak, db)
 
-    # Preview bonusu – pevna castka bez multiplikatoru
     bonus_preview = next_milestone["base_sats"] if next_milestone else None
     current_bonus_sats = current_milestone["base_sats"] if current_milestone else None
 
@@ -494,7 +531,8 @@ async def list_bonuses(child_id: int, db=Depends(get_db)):
         FROM streak_bonuses
         WHERE child_id = ?
         ORDER BY created_at DESC
-        """,
+        """
+        ,
         (child_id,)
     ) as cur:
         return [dict(r) for r in await cur.fetchall()]
