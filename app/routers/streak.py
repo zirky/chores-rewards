@@ -8,15 +8,8 @@ from datetime import date, timedelta
 
 router = APIRouter()
 
-# ---------------------------------------------------------------------------
-# Konfigurace lookbacku pro streak
-# ---------------------------------------------------------------------------
-
 STREAK_LOOKBACK_DAYS = int(os.getenv("STREAK_LOOKBACK_DAYS", "0"))
 
-# ---------------------------------------------------------------------------
-# Pydantic modely
-# ---------------------------------------------------------------------------
 
 class Milestone(BaseModel):
     days: int
@@ -38,23 +31,19 @@ class RankLabel(BaseModel):
 class RankLabelsConfig(BaseModel):
     ranks: List[RankLabel]
 
-# ---------------------------------------------------------------------------
-# Vychozi rank definice (fallback pokud nejsou v DB)
-# ---------------------------------------------------------------------------
 
 DEFAULT_RANK_LEVELS = [
     {"min_days": 90, "icon": "\U0001f30b",     "label": "Nesmrteln\u00fd"},
-    {"min_days": 60, "icon": "\u26a1",     "label": "Legenda"},
-    {"min_days": 30, "icon": "\u2604\ufe0f",     "label": "Chuck Norris"},
+    {"min_days": 60, "icon": "\u26a1",         "label": "Legenda"},
+    {"min_days": 30, "icon": "\u2604\ufe0f",   "label": "Chuck Norris"},
     {"min_days": 14, "icon": "\U0001f94b",     "label": "Cimrman"},
     {"min_days":  7, "icon": "\U0001f525\U0001f525\U0001f525", "label": "Zap\u00e1len\u00fd"},
-    {"min_days":  3, "icon": "\U0001f525\U0001f525",   "label": "Piln\u00fd"},
+    {"min_days":  3, "icon": "\U0001f525\U0001f525", "label": "Piln\u00fd"},
     {"min_days":  1, "icon": "\U0001f525",     "label": "Za\u010d\u00e1te\u010dn\u00edk"},
 ]
 
 
 async def _get_rank_levels(child_id: int, db) -> list:
-    """Nacte rank levels z DB; pokud neexistuji, vrati defaulty."""
     async with db.execute(
         "SELECT min_days, label, icon FROM streak_rank_labels WHERE child_id = ? ORDER BY min_days DESC",
         (child_id,)
@@ -66,7 +55,6 @@ async def _get_rank_levels(child_id: int, db) -> list:
 
 
 async def _ensure_default_rank_labels(child_id: int, db):
-    """Vlozi vychozi rank labels pokud pro dite jeste nejsou."""
     async with db.execute(
         "SELECT COUNT(*) FROM streak_rank_labels WHERE child_id = ?", (child_id,)
     ) as cur:
@@ -81,33 +69,20 @@ async def _ensure_default_rank_labels(child_id: int, db):
 
 
 def _get_rank_from_levels(streak: int, rank_levels: list):
-    for level in rank_levels:  # serazeno DESC podle min_days
+    for level in rank_levels:
         if streak >= level["min_days"]:
             return {"icon": level["icon"], "label": level["label"]}
     return {"icon": "\U0001f4a4", "label": "\u017d\u00e1dn\u00fd streak"}
 
 
-# ---------------------------------------------------------------------------
-# Pomocne funkce
-# ---------------------------------------------------------------------------
-
 async def ensure_default_config(child_id: int, db):
-    """Vytvori vychozi konfiguraci pokud neexistuje."""
     async with db.execute(
         "SELECT COUNT(*) FROM streak_milestones WHERE child_id = ?", (child_id,)
     ) as cur:
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        defaults_milestones = [
-            (3,  100),
-            (7,  300),
-            (14, 750),
-            (30, 2000),
-            (60, 5000),
-            (90, 12000),
-        ]
-        for days, sats in defaults_milestones:
+        for days, sats in [(3, 100), (7, 300), (14, 750), (30, 2000), (60, 5000), (90, 12000)]:
             await db.execute(
                 "INSERT INTO streak_milestones (child_id, days, base_sats) VALUES (?, ?, ?)",
                 (child_id, days, sats)
@@ -119,8 +94,7 @@ async def ensure_default_config(child_id: int, db):
         count = (await cur.fetchone())[0]
 
     if count == 0:
-        defaults_mult = [(1, 1.0), (2, 1.3), (3, 1.6), (4, 2.0)]
-        for min_avg, factor in defaults_mult:
+        for min_avg, factor in [(1, 1.0), (2, 1.3), (3, 1.6), (4, 2.0)]:
             await db.execute(
                 "INSERT INTO streak_multipliers (child_id, min_avg, factor) VALUES (?, ?, ?)",
                 (child_id, float(min_avg), factor)
@@ -132,7 +106,6 @@ async def ensure_default_config(child_id: int, db):
 
 async def get_streak_since_date(child_id: int, db) -> date:
     today = date.today()
-
     if STREAK_LOOKBACK_DAYS > 0:
         return today - timedelta(days=STREAK_LOOKBACK_DAYS)
 
@@ -140,8 +113,7 @@ async def get_streak_since_date(child_id: int, db) -> date:
         """
         SELECT MIN(date(submitted_at, 'localtime')) AS first_day
         FROM task_completions
-        WHERE child_id = ?
-          AND status IN ('approved', 'settled')
+        WHERE child_id = ? AND status IN ('approved', 'settled')
         """,
         (child_id,)
     ) as cur:
@@ -149,14 +121,10 @@ async def get_streak_since_date(child_id: int, db) -> date:
 
     if row and row["first_day"]:
         return date.fromisoformat(row["first_day"])
-
     return today
 
 
 async def get_approved_days_in_window(child_id: int, since: date, db) -> dict:
-    """Vrati dict {day_iso: count} pro approved/settled tasky od `since` do dnes.
-    Pouziva 'localtime' modifier aby UTC timestampy byly prevadeny na lokalni datum.
-    """
     async with db.execute(
         """
         SELECT date(submitted_at, 'localtime') AS day, COUNT(*) AS cnt
@@ -174,9 +142,6 @@ async def get_approved_days_in_window(child_id: int, since: date, db) -> dict:
 
 
 async def get_pending_days_in_window(child_id: int, since: date, db) -> dict:
-    """Vrati dict {day_iso: count} pro submitted tasky od `since` do dnes.
-    Pouziva 'localtime' modifier aby UTC timestampy byly prevadeny na lokalni datum.
-    """
     async with db.execute(
         """
         SELECT date(submitted_at, 'localtime') AS day, COUNT(*) AS cnt
@@ -196,8 +161,8 @@ async def get_pending_days_in_window(child_id: int, since: date, db) -> dict:
 def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> list:
     """
     Projde dny od `since` do `up_to` a vrati seznam runu.
-    Kazdy run: {start, end, days, last_day_count, closed}
-    Run je 'closed' pokud za nim prisel den bez aktivity (nebo up_to < today).
+    Klice v approved_days jsou ISO string ('2026-07-14').
+    start/end v runu jsou date objekty.
     """
     runs = []
     current_run = None
@@ -211,10 +176,7 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
         if has_task:
             cnt = approved_days[day_str]
             if current_run is None:
-                current_run = {
-                    "start": d, "end": d, "days": 1,
-                    "last_day_count": cnt,
-                }
+                current_run = {"start": d, "end": d, "days": 1, "last_day_count": cnt}
             else:
                 current_run["end"] = d
                 current_run["days"] += 1
@@ -265,7 +227,6 @@ async def get_multiplier_factor(child_id: int, tasks_per_day: int, db) -> float:
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     today = date.today()
     since = await get_streak_since_date(child_id, db)
-
     approved_days = await get_approved_days_in_window(child_id, since, db)
     if not approved_days:
         return
@@ -276,11 +237,9 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     for run in runs:
         if not run.get("closed", False):
             continue
-
         best = await get_best_milestone_for_run(child_id, run["days"], db)
         if not best:
             continue
-
         try:
             await db.execute(
                 """
@@ -288,10 +247,8 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
                     (child_id, streak_days, tasks_per_day, sats, status, run_start, run_end)
                 VALUES (?, ?, ?, ?, 'pending', ?, ?)
                 """,
-                (
-                    child_id, best["days"], float(run["last_day_count"]), best["base_sats"],
-                    run["start"].isoformat(), run["end"].isoformat()
-                )
+                (child_id, best["days"], float(run["last_day_count"]), best["base_sats"],
+                 run["start"].isoformat(), run["end"].isoformat())
             )
         except Exception:
             pass
@@ -305,27 +262,31 @@ async def compute_streak(child_id: int, db):
     since = await get_streak_since_date(child_id, db)
 
     approved_days = await get_approved_days_in_window(child_id, since, db)
-    pending_days = await get_pending_days_in_window(child_id, since, db)
+    pending_days  = await get_pending_days_in_window(child_id, since, db)
 
-    runs = compute_streaks_in_window(approved_days, since, today)
-
-    current_run = runs[-1] if runs else None
     current_streak = 0
     last_day_count = 0
 
-    if current_run and not current_run["closed"]:
-        current_streak = current_run["days"]
-        last_day_count = current_run["last_day_count"]
-    else:
-        # Dnes jeste nic neni schvaleno — zkusime verejsi run.
-        # Pokud run konci vcera, dnesni den jeste nebyl prileziost ho prerusit.
-        runs_yesterday = compute_streaks_in_window(approved_days, since, yesterday)
-        last_run = runs_yesterday[-1] if runs_yesterday else None
-        if last_run and not last_run["closed"] and last_run["end"] == yesterday:
+    today_str     = today.isoformat()
+    yesterday_str = yesterday.isoformat()
+
+    if today_str in approved_days:
+        # Dnes uz neco schvaleno — spocitej run vcetne dneska
+        runs = compute_streaks_in_window(approved_days, since, today)
+        last_run = runs[-1] if runs else None
+        if last_run and not last_run["closed"]:
             current_streak = last_run["days"]
             last_day_count = last_run["last_day_count"]
+    elif yesterday_str in approved_days:
+        # Dnes jeste nic, ale vcera bylo — streak stale aktivni, dite ma sanci
+        runs = compute_streaks_in_window(approved_days, since, yesterday)
+        last_run = runs[-1] if runs else None
+        if last_run and not last_run["closed"]:
+            current_streak = last_run["days"]
+            last_day_count = last_run["last_day_count"]
+    # else: streak prerusen, current_streak zustava 0
 
-    total_today = approved_days.get(today.isoformat(), 0)
+    total_today = approved_days.get(today_str, 0)
 
     days_data = []
     for i in range(6, -1, -1):
@@ -337,12 +298,13 @@ async def compute_streak(child_id: int, db):
             "pending": pending_days.get(day_str, 0),
         })
 
+    runs_all = compute_streaks_in_window(approved_days, since, today)
     return {
         "current_streak": current_streak,
         "last_day_count": last_day_count,
         "total_today": total_today,
         "days_data": days_data,
-        "total_runs": len([r for r in runs if r.get("closed")]),
+        "total_runs": len([r for r in runs_all if r.get("closed")]),
     }
 
 
@@ -352,9 +314,7 @@ async def get_next_milestone(child_id: int, streak: int, db):
         (child_id, streak)
     ) as cur:
         row = await cur.fetchone()
-    if row:
-        return {"days": row["days"], "base_sats": row["base_sats"]}
-    return None
+    return {"days": row["days"], "base_sats": row["base_sats"]} if row else None
 
 
 async def get_current_milestone(child_id: int, streak: int, db):
@@ -363,9 +323,7 @@ async def get_current_milestone(child_id: int, streak: int, db):
         (child_id, streak)
     ) as cur:
         row = await cur.fetchone()
-    if row:
-        return {"days": row["days"], "base_sats": row["base_sats"]}
-    return None
+    return {"days": row["days"], "base_sats": row["base_sats"]} if row else None
 
 
 async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db):
@@ -395,11 +353,7 @@ async def get_level_counts(child_id: int, db) -> list:
 
     result = []
     for level in reversed(rank_levels):
-        result.append({
-            "label": level["label"],
-            "icon": level["icon"],
-            "count": counts.get(level["label"], 0),
-        })
+        result.append({"label": level["label"], "icon": level["icon"], "count": counts.get(level["label"], 0)})
     return result
 
 
@@ -409,7 +363,6 @@ async def get_level_counts(child_id: int, db) -> list:
 
 @router.get("/status/{child_id}")
 async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
-    """Vrati aktualni streak ditete. ?demo=1 vrati testovaci data."""
     await ensure_default_config(child_id, db)
 
     if demo:
@@ -418,11 +371,8 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
             "last_day_count": 2,
             "total_today": 2,
             "days_data": [
-                {
-                    "date": (date.today() - timedelta(days=i)).isoformat(),
-                    "count": 2 if i < 5 else 0,
-                    "pending": 1 if i == 0 else 0,
-                }
+                {"date": (date.today() - timedelta(days=i)).isoformat(),
+                 "count": 2 if i < 5 else 0, "pending": 1 if i == 0 else 0}
                 for i in range(6, -1, -1)
             ],
             "total_runs": 1,
@@ -435,21 +385,17 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     streak = streak_info["current_streak"]
     rank_levels = await _get_rank_levels(child_id, db)
     rank = _get_rank_from_levels(streak, rank_levels)
-    next_milestone = await get_next_milestone(child_id, streak, db)
+    next_milestone    = await get_next_milestone(child_id, streak, db)
     current_milestone = await get_current_milestone(child_id, streak, db)
-
-    bonus_preview = next_milestone["base_sats"] if next_milestone else None
-    current_bonus_sats = current_milestone["base_sats"] if current_milestone else None
-
-    level_counts = await get_level_counts(child_id, db)
+    level_counts      = await get_level_counts(child_id, db)
 
     return {
         **streak_info,
         "rank": rank,
         "next_milestone": next_milestone,
-        "bonus_preview": bonus_preview,
+        "bonus_preview": next_milestone["base_sats"] if next_milestone else None,
         "current_milestone": current_milestone,
-        "current_bonus_sats": current_bonus_sats,
+        "current_bonus_sats": current_milestone["base_sats"] if current_milestone else None,
         "level_counts": level_counts,
     }
 
@@ -458,13 +404,11 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
 async def get_config(child_id: int, db=Depends(get_db)):
     await ensure_default_config(child_id, db)
     async with db.execute(
-        "SELECT id, days, base_sats FROM streak_milestones WHERE child_id = ? ORDER BY days",
-        (child_id,)
+        "SELECT id, days, base_sats FROM streak_milestones WHERE child_id = ? ORDER BY days", (child_id,)
     ) as cur:
         milestones = [dict(r) for r in await cur.fetchall()]
     async with db.execute(
-        "SELECT id, min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg",
-        (child_id,)
+        "SELECT id, min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg", (child_id,)
     ) as cur:
         multipliers = [dict(r) for r in await cur.fetchall()]
     return {"milestones": milestones, "multipliers": multipliers}
@@ -491,8 +435,7 @@ async def save_config(child_id: int, cfg: StreakConfig, db=Depends(get_db)):
 @router.get("/ranks/{child_id}", dependencies=[Depends(require_parent)])
 async def get_rank_labels(child_id: int, db=Depends(get_db)):
     await ensure_default_config(child_id, db)
-    ranks = await _get_rank_levels(child_id, db)
-    return {"ranks": ranks}
+    return {"ranks": await _get_rank_levels(child_id, db)}
 
 
 @router.put("/ranks/{child_id}", dependencies=[Depends(require_parent)])
@@ -512,17 +455,14 @@ async def list_bonuses(child_id: int, db=Depends(get_db)):
     async with db.execute(
         """
         SELECT id, streak_days, tasks_per_day, sats, status, run_start, run_end, created_at
-        FROM streak_bonuses
-        WHERE child_id = ?
-        ORDER BY created_at DESC
+        FROM streak_bonuses WHERE child_id = ? ORDER BY created_at DESC
         """,
         (child_id,)
     ) as cur:
         return [dict(r) for r in await cur.fetchall()]
 
 
-@router.post("/bonuses/{child_id}/approve/{bonus_id}",
-             dependencies=[Depends(require_parent)])
+@router.post("/bonuses/{child_id}/approve/{bonus_id}", dependencies=[Depends(require_parent)])
 async def approve_bonus(child_id: int, bonus_id: int, db=Depends(get_db)):
     await db.execute(
         "UPDATE streak_bonuses SET status = 'approved' WHERE id = ? AND child_id = ?",
