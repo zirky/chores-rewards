@@ -162,11 +162,11 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
     """
     Projde dny od `since` do `up_to` a vrati seznam runu.
     Klice v approved_days jsou ISO string ('2026-07-14').
-    start/end v runu jsou date objekty.
+    Run je 'closed=False' pokud konci na up_to (tzn. muze pokracovat dal).
+    Run je 'closed=True' pokud byl prerusen prazdnym dnem pred up_to.
     """
     runs = []
     current_run = None
-    today = date.today()
 
     d = since
     while d <= up_to:
@@ -190,7 +190,8 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
         d += timedelta(days=1)
 
     if current_run is not None:
-        current_run["closed"] = (up_to < today)
+        # Run konci presne na up_to — neni prerusen, je otevreny
+        current_run["closed"] = False
         runs.append(current_run)
 
     return runs
