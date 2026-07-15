@@ -88,7 +88,7 @@
         <span class="empty-icon">📭</span>
         <p>Rodič zatím nepřidal žádné úkoly.</p>
       </div>
-      <ChoreList v-else :tasks="tasks" :childId="childId" @submitted="onSubmitted" />
+      <ChoreList v-else :tasks="tasks" :childId="childId" :history="history" @submitted="onSubmitted" />
     </div>
 
     <!-- SATY — rozpad na složky -->
