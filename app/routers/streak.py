@@ -43,13 +43,13 @@ class RankLabelsConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 DEFAULT_RANK_LEVELS = [
-    {"min_days": 90, "icon": "🌋",     "label": "Nesmrtelný"},
+    {"min_days": 90, "icon": "🌋",     "label": "Nesmrteln\u00fd"},
     {"min_days": 60, "icon": "⚡",     "label": "Legenda"},
     {"min_days": 30, "icon": "☄️",     "label": "Chuck Norris"},
     {"min_days": 14, "icon": "🥋",     "label": "Cimrman"},
-    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zapálený"},
-    {"min_days":  3, "icon": "🔥🔥",   "label": "Pilný"},
-    {"min_days":  1, "icon": "🔥",     "label": "Začátečník"},
+    {"min_days":  7, "icon": "🔥🔥🔥", "label": "Zap\u00e1len\u00fd"},
+    {"min_days":  3, "icon": "🔥🔥",   "label": "Piln\u00fd"},
+    {"min_days":  1, "icon": "🔥",     "label": "Za\u010d\u00e1te\u010dn\u00edk"},
 ]
 
 
@@ -84,7 +84,7 @@ def _get_rank_from_levels(streak: int, rank_levels: list):
     for level in rank_levels:  # serazeno DESC podle min_days
         if streak >= level["min_days"]:
             return {"icon": level["icon"], "label": level["label"]}
-    return {"icon": "💤", "label": "Žádný streak"}
+    return {"icon": "💤", "label": "\u017d\u00e1dn\u00fd streak"}
 
 
 # ---------------------------------------------------------------------------
@@ -132,10 +132,10 @@ async def ensure_default_config(child_id: int, db):
 
 async def get_streak_since_date(child_id: int, db) -> date:
     """
-    Vrátí datum, od kterého se má počítat streak:
-    - pokud je STREAK_LOOKBACK_DAYS > 0, použije se today - N dní
-    - jinak se použije první den s approved/settled aktivitou
-    - fallback je dnešek
+    Vr\u00e1t\u00ed datum, od kter\u00e9ho se m\u00e1 po\u010d\u00edtat streak:
+    - pokud je STREAK_LOOKBACK_DAYS > 0, pou\u017eije se today - N dn\u00ed
+    - jinak se pou\u017eije prvn\u00ed den s approved/settled aktivitou
+    - fallback je dne\u0161ek
     """
     today = date.today()
 
@@ -237,8 +237,8 @@ def compute_streaks_in_window(approved_days: dict, since: date, up_to: date) -> 
 
 async def get_best_milestone_for_run(child_id: int, streak_days: int, db) -> dict | None:
     """
-    Vrátí POUZE nejvyšší dosažený milestone pro daný počet dní streaku.
-    Milestony se NEKUMULUJÍ — za jeden run se vyplatí vždy jen jeden (nejvyšší) bonus.
+    Vr\u00e1t\u00ed POUZE nejvy\u0161\u0161\u00ed dosa\u017een\u00fd milestone pro dan\u00fd po\u010det dn\u00ed streaku.
+    Milestony se NEKUMULUJ\u00cd \u2014 za jeden run se vyplat\u00ed v\u017edy jen jeden (nejvy\u0161\u0161\u00ed) bonus.
     """
     async with db.execute(
         "SELECT days, base_sats FROM streak_milestones WHERE child_id = ? AND days <= ? ORDER BY days DESC LIMIT 1",
@@ -250,8 +250,8 @@ async def get_best_milestone_for_run(child_id: int, streak_days: int, db) -> dic
 
 async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
     """
-    Zachováno pro zpětnou kompatibilitu (použito ve streak widgetu).
-    Interně vrátí jen jeden nejvyšší milestone (bez kumulace).
+    Zachov\u00e1no pro zp\u011btnou kompatibilitu (pou\u017eito ve streak widgetu).
+    Intern\u011b vr\u00e1t\u00ed jen jeden nejvy\u0161\u0161\u00ed milestone (bez kumulace).
     """
     best = await get_best_milestone_for_run(child_id, streak_days, db)
     return [best] if best else []
@@ -259,8 +259,8 @@ async def get_milestones_achieved(child_id: int, streak_days: int, db) -> list:
 
 async def get_multiplier_factor(child_id: int, tasks_per_day: int, db) -> float:
     """
-    Vrátí multiplikační faktor podle počtu úkolů splněných za daný den.
-    Parametr tasks_per_day = kolik úkolů bylo schváleno v daný den.
+    Vr\u00e1t\u00ed multiplikac\u010dn\u00ed faktor podle po\u010dtu \u00fakol\u016f spln\u011bn\u00fdch za dan\u00fd den.
+    Parametr tasks_per_day = kolik \u00fakol\u016f bylo schv\u00e1leno v dan\u00fd den.
     """
     async with db.execute(
         "SELECT min_avg, factor FROM streak_multipliers WHERE child_id = ? ORDER BY min_avg DESC",
@@ -278,7 +278,7 @@ async def get_multiplier_factor(child_id: int, tasks_per_day: int, db) -> float:
 async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
     """
     Projde vsechny uzavrene runy (run_end < today) a zapise chybejici bonusy.
-    Za každý run se zapíše POUZE JEDEN bonus — nejvyšší dosažený milestone.
+    Za ka\u017ed\u00fd run se zap\u00ed\u0161e POUZE JEDEN bonus \u2014 nejvy\u0161\u0161\u00ed dosa\u017een\u00fd milestone.
     Milestone bonus je pevna castka base_sats BEZ multiplikatoru.
     Duplicity brani UNIQUE(child_id, run_start, streak_days) v DB.
     Tato funkce se vola po kazdem schvaleni tasku.
@@ -322,11 +322,13 @@ async def _write_streak_bonuses_for_closed_runs(child_id: int, db):
 
 async def compute_streak(child_id: int, db):
     today = date.today()
+    yesterday = today - timedelta(days=1)
     since = await get_streak_since_date(child_id, db)
 
     approved_days = await get_approved_days_in_window(child_id, since, db)
     pending_days = await get_pending_days_in_window(child_id, since, db)
 
+    # Spocitame runy vcetne dnesniho dne
     runs = compute_streaks_in_window(approved_days, since, today)
 
     current_run = runs[-1] if runs else None
@@ -334,8 +336,19 @@ async def compute_streak(child_id: int, db):
     last_day_count = 0
 
     if current_run and not current_run["closed"]:
+        # Standardni pripad: dnes uz neco bylo schvaleno -> streak bezi
         current_streak = current_run["days"]
         last_day_count = current_run["last_day_count"]
+    else:
+        # Dnes jeste nic neni schvaleno — zkusime verejsi run.
+        # Pokud run konci vcera, dnesni den jeste nebyl prileziost ho prerusit
+        # (dnes je den, kdy dite muze splnit ukol). Streak proto zobrazujeme
+        # jako aktivni — hrozici preruseni resi frontend pomoci streakAtRisk.
+        runs_yesterday = compute_streaks_in_window(approved_days, since, yesterday)
+        last_run = runs_yesterday[-1] if runs_yesterday else None
+        if last_run and not last_run["closed"] and last_run["end"] == yesterday:
+            current_streak = last_run["days"]
+            last_day_count = last_run["last_day_count"]
 
     total_today = approved_days.get(today.isoformat(), 0)
 
@@ -381,7 +394,7 @@ async def get_current_milestone(child_id: int, streak: int, db):
 
 
 async def calculate_bonus(child_id: int, last_day_count: int, base_sats: int, db):
-    """Preview pro widget – ukazuje potencialni milestone bonus (bez multiplikatoru)."""
+    """Preview pro widget \u2013 ukazuje potencialni milestone bonus (bez multiplikatoru)."""
     return base_sats
 
 
@@ -443,7 +456,7 @@ async def streak_status(child_id: int, demo: bool = False, db=Depends(get_db)):
     else:
         streak_info = await compute_streak(child_id, db)
 
-    # aktualizace bonusů pro uzavřené runy
+    # aktualizace bonus\u016f pro uzav\u0159en\u00e9 runy
     await _write_streak_bonuses_for_closed_runs(child_id, db)
 
     streak = streak_info["current_streak"]
