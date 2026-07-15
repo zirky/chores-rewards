@@ -11,8 +11,9 @@
         <span class="flame-emoji">🔥</span>
       </div>
       <div class="sw-count">
-        <span class="sw-number">{{ streak }}</span>
-        <span class="sw-unit">{{ streakLabel }}</span>
+        <span class="sw-number" :class="{ 'sw-number--at-risk': streakAtRisk }">{{ displayStreak }}</span>
+        <span class="sw-unit" v-if="streakAtRisk" class="sw-unit--warning">pozor, hrozí přerušení!</span>
+        <span class="sw-unit" v-else>{{ streakLabel }}</span>
       </div>
       <div class="sw-rank" v-if="streak > 0">
         <span class="sw-rank-badge">{{ rank.icon }} {{ rank.label }}</span>
@@ -45,8 +46,8 @@
         </div>
       </div>
       <div class="sw-legend">
-        <span class="sw-legend-dot sw-legend-dot--approved"></span> Schváleno
-        <span class="sw-legend-dot sw-legend-dot--pending"></span> Čeká na schválení
+        <span class="sw-legend-dot sw-legend-dot--approved"></span> Schráleno
+        <span class="sw-legend-dot sw-legend-dot--pending"></span> Čeká na schrálení
       </div>
     </div>
 
@@ -58,7 +59,7 @@
       </div>
       <div class="sw-stat">
         <span class="sw-stat-val">{{ todayPending }}</span>
-        <span class="sw-stat-lbl">Čeká<br>schválení</span>
+        <span class="sw-stat-lbl">Čeká<br>schrálení</span>
       </div>
     </div>
 
@@ -98,6 +99,7 @@ const {
   daysData, loading,
   todayDone, todayPending, progressPct,
   streakLabel, nextRankLabel,
+  streakAtRisk, displayStreak,
   barHeight, isToday, dayName,
   load, reload, startAutoRefresh, stopAutoRefresh,
 } = useStreak(props.childId)
@@ -149,7 +151,9 @@ defineExpose({ reload })
 .sw-flame--active { filter: none; }
 .sw-count { display: flex; flex-direction: column; }
 .sw-number { font-size: 2.4rem; font-weight: 800; color: var(--streak-text, var(--text)); line-height: 1; }
+.sw-number--at-risk { color: var(--streak-pending, #f9a825); }
 .sw-unit   { font-size: 0.8rem; color: var(--streak-muted, var(--text-muted)); }
+.sw-unit--warning { font-size: 0.8rem; color: var(--streak-pending, #f9a825); font-weight: 600; }
 .sw-rank   { margin-left: auto; text-align: right; }
 .sw-rank-badge {
   display: inline-block;
