@@ -20,6 +20,16 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
   const todayDone    = computed(() => todayData.value.count    || 0)
   const todayPending = computed(() => todayData.value.pending  || 0)
 
+  // Hrozí přerušení: streak je aktivní, ale dnes ještě nic není hotovo/čeká
+  const streakAtRisk = computed(() =>
+    streak.value > 0 && todayDone.value === 0 && todayPending.value === 0
+  )
+
+  // Co zobrazit v počítadle: při hrozícím přerušení ukáž aktuální počet + vykřičník
+  const displayStreak = computed(() =>
+    streakAtRisk.value ? `${streak.value}!` : streak.value
+  )
+
   const progressPct = computed(() => {
     if (!nextMilestone.value) return 100
     return Math.min(Math.round((streak.value / nextMilestone.value.days) * 100), 100)
@@ -100,6 +110,7 @@ export function useStreak(childId, { demo = false, autoRefreshMs = 60_000 } = {}
     // computed
     todayDone, todayPending, progressPct,
     streakLabel, nextRankLabel, maxCount,
+    streakAtRisk, displayStreak,
     // helpers
     barHeight, isToday, dayName,
     // actions
