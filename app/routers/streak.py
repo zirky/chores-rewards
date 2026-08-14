@@ -381,7 +381,7 @@ async def _write_streak_bonus_for_reached_milestone(
                 run_start,
                 run_end
             )
-        VALUES (?, ?, ?, ?, 'pending', ?, ?)
+        VALUES (?, ?, ?, ?, 'approved', ?, ?)
         ON CONFLICT(child_id, run_start, streak_days) DO NOTHING
         """,
         (
