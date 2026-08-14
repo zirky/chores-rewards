@@ -325,29 +325,28 @@ async def get_multiplier_factor(
     return factor
 
 
-async def _write_streak_bonus_for_reached_milestone(child_id: int, db):
+async def _write_streak_bonus_for_reached_milestone(
+    child_id: int,
+    db,
+    completion_day: date,
+):
     """
-    Vytvoří samostatný pending streak bonus okamžitě po dosažení milníku.
+    Vytvoří samostatný pending streak bonus při přesném dosažení milníku.
 
-    Tato funkce se volá až po schválení úkolu. Bonus vznikne pouze tehdy,
-    pokud má aktuálně otevřená řada přesně tolik dní, kolik je nastavený
-    milestone. Existující unikátní index:
-
-        (child_id, run_start, streak_days)
-
-    zajistí, že opakované volání ani retry nevytvoří duplicitní bonus.
+    `completion_day` je lokální kalendářní den z submitted_at právě
+    schvalovaného úkolu. Díky tomu funguje i pozdní schválení: řada se
+    počítá k datu splnění úkolu, nikoli k datu schválení rodičem.
     """
-    today = date.today()
     since = await get_streak_since_date(child_id, db)
     approved_days = await get_approved_days_in_window(child_id, since, db)
 
-    if today.isoformat() not in approved_days:
+    if completion_day.isoformat() not in approved_days:
         return
 
     runs = compute_streaks_in_window(
         approved_days=approved_days,
         since=since,
-        up_to=today,
+        up_to=completion_day,
     )
     current_run = runs[-1] if runs else None
 
@@ -372,7 +371,7 @@ async def _write_streak_bonus_for_reached_milestone(child_id: int, db):
 
     await db.execute(
         """
-        INSERT OR IGNORE INTO streak_bonuses
+        INSERT INTO streak_bonuses
             (
                 child_id,
                 streak_days,
@@ -383,6 +382,7 @@ async def _write_streak_bonus_for_reached_milestone(child_id: int, db):
                 run_end
             )
         VALUES (?, ?, ?, ?, 'pending', ?, ?)
+        ON CONFLICT(child_id, run_start, streak_days) DO NOTHING
         """,
         (
             child_id,
