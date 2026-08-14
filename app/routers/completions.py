@@ -1,45 +1,58 @@
-from fastapi import APIRouter, Depends, HTTPException
-from datetime import datetime, timezone, date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.auth import require_parent
+from app.coingecko import czk_to_sats, get_btc_czk_rate
 from app.database import get_db
 from app.models import CompletionCreate, CompletionReview, CompletionResponse
-from app.auth import require_parent
-from app.coingecko import get_btc_czk_rate, czk_to_sats
-from app.routers.streak import _write_streak_bonuses_for_closed_runs
+from app.routers.streak import _write_streak_bonus_for_reached_milestone
 
 router = APIRouter()
 
 
 def _week_bounds(d: date):
-    """Vrati (pondeli, nedele) tydne obsahujiciho datum d (ISO tyden)."""
+    """Vrátí pondělí a neděli ISO týdne obsahujícího dané datum."""
     monday = d - timedelta(days=d.weekday())
     sunday = monday + timedelta(days=6)
+
     return monday, sunday
 
 
-@router.post("", summary="Dite nahlasi splneni ukolu")
+@router.post("", summary="Dítě nahlásí splnění úkolu")
 async def submit_completion(
     body: CompletionCreate,
-    db=Depends(get_db)
+    db=Depends(get_db),
 ):
     async with db.execute(
-        "SELECT id FROM children WHERE id=? AND active=1", (body.child_id,)
+        "SELECT id FROM children WHERE id = ? AND active = 1",
+        (body.child_id,),
     ) as cur:
         if not await cur.fetchone():
-            raise HTTPException(404, "Dite nenalezeno")
+            raise HTTPException(404, "Dítě nenalezeno")
 
     async with db.execute(
-        "SELECT id, daily_limit, weekly_limit, shared FROM tasks WHERE id=? AND active=1", (body.task_id,)
+        """
+        SELECT id, daily_limit, weekly_limit, shared
+        FROM tasks
+        WHERE id = ? AND active = 1
+        """,
+        (body.task_id,),
     ) as cur:
         task = await cur.fetchone()
+
     if not task:
-        raise HTTPException(404, "Ukol nenalezen nebo neni aktivni")
+        raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     is_shared = bool(task["shared"])
 
-    # --- Denni limit ---
-    daily_limit = task["daily_limit"] if task["daily_limit"] is not None else 1
+    daily_limit = (
+        task["daily_limit"]
+        if task["daily_limit"] is not None
+        else 1
+    )
+
     if daily_limit > 0:
         if is_shared:
             async with db.execute(
@@ -50,7 +63,7 @@ async def submit_completion(
                   AND date(submitted_at) = ?
                   AND status != 'rejected'
                 """,
-                (body.task_id, today_str)
+                (body.task_id, today_str),
             ) as cur:
                 row = await cur.fetchone()
         else:
@@ -58,25 +71,44 @@ async def submit_completion(
                 """
                 SELECT COUNT(*) AS cnt
                 FROM task_completions
-                WHERE child_id = ? AND task_id = ?
+                WHERE child_id = ?
+                  AND task_id = ?
                   AND date(submitted_at) = ?
                   AND status != 'rejected'
                 """,
-                (body.child_id, body.task_id, today_str)
+                (
+                    body.child_id,
+                    body.task_id,
+                    today_str,
+                ),
             ) as cur:
                 row = await cur.fetchone()
+
         if row["cnt"] >= daily_limit:
-            limit_label = f"{daily_limit}x" if daily_limit > 1 else "jednou"
-            raise HTTPException(
-                429,
-                f"Tento ukol lze dnes splnit nejvyse {limit_label}. Zkus to zitra!"
+            limit_label = (
+                f"{daily_limit}x"
+                if daily_limit > 1
+                else "jednou"
             )
 
-    # --- Tydenni limit ---
-    weekly_limit = task["weekly_limit"] if task["weekly_limit"] is not None else 0
+            raise HTTPException(
+                429,
+                (
+                    "Tento úkol lze dnes splnit nejvýše "
+                    f"{limit_label}. Zkus to zítra!"
+                ),
+            )
+
+    weekly_limit = (
+        task["weekly_limit"]
+        if task["weekly_limit"] is not None
+        else 0
+    )
+
     if weekly_limit > 0:
         today = datetime.now(timezone.utc).date()
         monday, sunday = _week_bounds(today)
+
         if is_shared:
             async with db.execute(
                 """
@@ -87,7 +119,11 @@ async def submit_completion(
                   AND date(submitted_at) <= ?
                   AND status != 'rejected'
                 """,
-                (body.task_id, monday.isoformat(), sunday.isoformat())
+                (
+                    body.task_id,
+                    monday.isoformat(),
+                    sunday.isoformat(),
+                ),
             ) as cur:
                 row = await cur.fetchone()
         else:
@@ -95,39 +131,72 @@ async def submit_completion(
                 """
                 SELECT COUNT(*) AS cnt
                 FROM task_completions
-                WHERE child_id = ? AND task_id = ?
+                WHERE child_id = ?
+                  AND task_id = ?
                   AND date(submitted_at) >= ?
                   AND date(submitted_at) <= ?
                   AND status != 'rejected'
                 """,
-                (body.child_id, body.task_id, monday.isoformat(), sunday.isoformat())
+                (
+                    body.child_id,
+                    body.task_id,
+                    monday.isoformat(),
+                    sunday.isoformat(),
+                ),
             ) as cur:
                 row = await cur.fetchone()
+
         if row["cnt"] >= weekly_limit:
-            limit_label = f"{weekly_limit}x" if weekly_limit > 1 else "jednou"
+            limit_label = (
+                f"{weekly_limit}x"
+                if weekly_limit > 1
+                else "jednou"
+            )
+
             raise HTTPException(
                 429,
-                f"Tento ukol lze tento tyden splnit nejvyse {limit_label}. Zkus to pristi tyden!"
+                (
+                    "Tento úkol lze tento týden splnit nejvýše "
+                    f"{limit_label}. Zkus to příští týden!"
+                ),
             )
 
     async with db.execute(
-        "INSERT INTO task_completions (child_id, task_id, status) VALUES (?, ?, 'submitted')",
-        (body.child_id, body.task_id)
+        """
+        INSERT INTO task_completions (child_id, task_id, status)
+        VALUES (?, ?, 'submitted')
+        """,
+        (body.child_id, body.task_id),
     ) as cur:
         completion_id = cur.lastrowid
+
     await db.commit()
-    return {"id": completion_id, "status": "submitted"}
+
+    return {
+        "id": completion_id,
+        "status": "submitted",
+    }
 
 
-@router.get("/pending", summary="Rodic: seznam cekajicich na schvaleni",
-            dependencies=[Depends(require_parent)])
+@router.get(
+    "/pending",
+    summary="Rodič: seznam čekajících na schválení",
+    dependencies=[Depends(require_parent)],
+)
 async def get_pending(db=Depends(get_db)):
     async with db.execute(
         """
-        SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
-               c.name AS child_name,
-               t.reward_czk, tc.status, tc.submitted_at,
-               tc.reviewed_at, tc.review_note
+        SELECT
+            tc.id,
+            tc.child_id,
+            tc.task_id,
+            t.title AS task_title,
+            c.name AS child_name,
+            t.reward_czk,
+            tc.status,
+            tc.submitted_at,
+            tc.reviewed_at,
+            tc.review_note
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
         JOIN children c ON c.id = tc.child_id
@@ -136,84 +205,145 @@ async def get_pending(db=Depends(get_db)):
         """
     ) as cur:
         rows = await cur.fetchall()
-    return [dict(r) for r in rows]
+
+    return [dict(row) for row in rows]
 
 
-@router.get("/history/{child_id}", summary="Historie splnenych ukolu ditete (verejne)")
+@router.get(
+    "/history/{child_id}",
+    summary="Historie splněných úkolů dítěte",
+)
 async def get_history(child_id: int, db=Depends(get_db)):
     async with db.execute(
-        "SELECT id FROM children WHERE id=?", (child_id,)
+        "SELECT id FROM children WHERE id = ?",
+        (child_id,),
     ) as cur:
         if not await cur.fetchone():
-            raise HTTPException(404, "Dite nenalezeno")
+            raise HTTPException(404, "Dítě nenalezeno")
 
     async with db.execute(
         """
-        SELECT tc.id, tc.child_id, tc.task_id, t.title AS task_title,
-               tc.status, tc.reward_czk, tc.reward_sats, tc.base_reward_sats,
-               tc.rate_czk_per_btc,
-               tc.submitted_at, tc.reviewed_at, tc.review_note, tc.settled_at, tc.payout_id
+        SELECT
+            tc.id,
+            tc.child_id,
+            tc.task_id,
+            t.title AS task_title,
+            tc.status,
+            tc.reward_czk,
+            tc.reward_sats,
+            tc.base_reward_sats,
+            tc.rate_czk_per_btc,
+            tc.submitted_at,
+            tc.reviewed_at,
+            tc.review_note,
+            tc.settled_at,
+            tc.payout_id
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
         WHERE tc.child_id = ?
         ORDER BY tc.submitted_at DESC
         """,
-        (child_id,)
+        (child_id,),
     ) as cur:
         rows = await cur.fetchall()
-    return [dict(r) for r in rows]
+
+    return [dict(row) for row in rows]
 
 
-@router.patch("/{completion_id}/approve", summary="Rodic: schvali ukol",
-              dependencies=[Depends(require_parent)])
+@router.patch(
+    "/{completion_id}/approve",
+    summary="Rodič: schválí úkol",
+    dependencies=[Depends(require_parent)],
+)
 async def approve_completion(
     completion_id: int,
     body: CompletionReview,
-    db=Depends(get_db)
+    db=Depends(get_db),
 ):
     async with db.execute(
         """
-        SELECT tc.id, tc.status, tc.child_id, tc.submitted_at, t.reward_czk
+        SELECT
+            tc.id,
+            tc.status,
+            tc.child_id,
+            tc.submitted_at,
+            t.reward_czk
         FROM task_completions tc
         JOIN tasks t ON t.id = tc.task_id
         WHERE tc.id = ?
         """,
-        (completion_id,)
+        (completion_id,),
     ) as cur:
         row = await cur.fetchone()
 
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
+
     if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze schvalit \u2013 aktualni stav: {row['status']}")
+        raise HTTPException(
+            400,
+            f"Nelze schválit – aktuální stav: {row['status']}",
+        )
 
     try:
         rate = await get_btc_czk_rate()
-        # base_reward_sats = čistá hodnota BEZ multiplikátoru
-        # Multiplikátor se aplikuje dynamicky při výplatě podle denního počtu úkolů
-        base_reward_sats = czk_to_sats(row["reward_czk"], rate)
-    except Exception as e:
-        raise HTTPException(503, f"Nepodarilo se ziskat BTC kurz: {e}")
+        base_reward_sats = czk_to_sats(
+            row["reward_czk"],
+            rate,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            503,
+            f"Nepodařilo se získat BTC kurz: {exc}",
+        )
 
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now(timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
     await db.execute(
         """
         UPDATE task_completions
-        SET status='approved', reviewed_at=?, review_note=?,
-            reward_czk=?, rate_czk_per_btc=?,
-            base_reward_sats=?,
-            reward_sats=?  -- zatím bez multiplikátoru; přepočítá se při výplatě
-        WHERE id=?
+        SET
+            status = 'approved',
+            reviewed_at = ?,
+            review_note = ?,
+            reward_czk = ?,
+            rate_czk_per_btc = ?,
+            base_reward_sats = ?,
+            reward_sats = ?
+        WHERE id = ?
         """,
-        (now, body.note, row["reward_czk"], rate, base_reward_sats, base_reward_sats, completion_id)
+        (
+            now,
+            body.note,
+            row["reward_czk"],
+            rate,
+            base_reward_sats,
+            base_reward_sats,
+            completion_id,
+        ),
     )
+
     await db.execute(
-        "INSERT INTO audit_log (action, target_id, detail) VALUES ('approved', ?, ?)",
-        (completion_id, f"rate={rate}, base_sats={base_reward_sats}")
+        """
+        INSERT INTO audit_log (action, target_id, detail)
+        VALUES ('approved', ?, ?)
+        """,
+        (
+            completion_id,
+            f"rate={rate}, base_sats={base_reward_sats}",
+        ),
     )
+
     await db.commit()
 
-    await _write_streak_bonuses_for_closed_runs(row["child_id"], db)
+    # Po schválení se vyhodnotí aktuální otevřená řada.
+    # Pokud právě dosáhla milníku, vytvoří se samostatný pending bonus.
+    await _write_streak_bonus_for_reached_milestone(
+        row["child_id"],
+        db,
+    )
 
     return {
         "id": completion_id,
@@ -225,31 +355,69 @@ async def approve_completion(
     }
 
 
-@router.patch("/{completion_id}/reject", summary="Rodic: zamitne ukol",
-              dependencies=[Depends(require_parent)])
+@router.patch(
+    "/{completion_id}/reject",
+    summary="Rodič: zamítne úkol",
+    dependencies=[Depends(require_parent)],
+)
 async def reject_completion(
     completion_id: int,
     body: CompletionReview,
-    db=Depends(get_db)
+    db=Depends(get_db),
 ):
     async with db.execute(
-        "SELECT id, status FROM task_completions WHERE id=?", (completion_id,)
+        """
+        SELECT id, status
+        FROM task_completions
+        WHERE id = ?
+        """,
+        (completion_id,),
     ) as cur:
         row = await cur.fetchone()
 
     if not row:
         raise HTTPException(404, "Completion nenalezeno")
-    if row["status"] != "submitted":
-        raise HTTPException(400, f"Nelze zamitnou \u2013 aktualni stav: {row['status']}")
 
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    await db.execute(
-        "UPDATE task_completions SET status='rejected', reviewed_at=?, review_note=? WHERE id=?",
-        (now, body.note, completion_id)
+    if row["status"] != "submitted":
+        raise HTTPException(
+            400,
+            f"Nelze zamítnout – aktuální stav: {row['status']}",
+        )
+
+    now = datetime.now(timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S"
     )
+
     await db.execute(
-        "INSERT INTO audit_log (action, target_id, detail) VALUES ('rejected', ?, ?)",
-        (completion_id, body.note or "")
+        """
+        UPDATE task_completions
+        SET
+            status = 'rejected',
+            reviewed_at = ?,
+            review_note = ?
+        WHERE id = ?
+        """,
+        (
+            now,
+            body.note,
+            completion_id,
+        ),
     )
+
+    await db.execute(
+        """
+        INSERT INTO audit_log (action, target_id, detail)
+        VALUES ('rejected', ?, ?)
+        """,
+        (
+            completion_id,
+            body.note or "",
+        ),
+    )
+
     await db.commit()
-    return {"id": completion_id, "status": "rejected"}
+
+    return {
+        "id": completion_id,
+        "status": "rejected",
+    }
