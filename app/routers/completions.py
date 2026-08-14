@@ -19,6 +19,22 @@ def _week_bounds(d: date):
     return monday, sunday
 
 
+def _completion_day(submitted_at: str) -> date:
+    """
+    Vrátí lokální kalendářní den, do kterého úkol patří.
+
+    SQLite ukládá `submitted_at` typicky jako:
+    YYYY-MM-DD HH:MM:SS.
+    Pro ISO hodnoty s `T` a případným offsetem funguje také.
+    """
+    try:
+        return datetime.fromisoformat(
+            submitted_at.replace("Z", "+00:00")
+        ).date()
+    except ValueError:
+        return date.fromisoformat(submitted_at[:10])
+
+
 @router.post("", summary="Dítě nahlásí splnění úkolu")
 async def submit_completion(
     body: CompletionCreate,
@@ -338,11 +354,12 @@ async def approve_completion(
 
     await db.commit()
 
-    # Po schválení se vyhodnotí aktuální otevřená řada.
-    # Pokud právě dosáhla milníku, vytvoří se samostatný pending bonus.
+    completion_day = _completion_day(row["submitted_at"])
+
     await _write_streak_bonus_for_reached_milestone(
         row["child_id"],
         db,
+        completion_day=completion_day,
     )
 
     return {
