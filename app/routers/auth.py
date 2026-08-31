@@ -1,23 +1,37 @@
-from fastapi import APIRouter, Depends, HTTPException
-from aiosqlite import Connection
+import os
 from datetime import datetime, timedelta
+from typing import Optional
 
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app.auth import hash_pin, verify_pin, require_parent, create_session_token
 from app.database import get_db
-from app.models import PinSetup, PinVerify, TokenResponse
-from app.auth import hash_pin, verify_pin, create_session_token, require_parent
 
-router = APIRouter()
+router = APIRouter(tags=["auth"])
 
-LOCKOUT_MINUTES = 10
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = int(os.getenv("PIN_MAX_ATTEMPTS", "5"))
+LOCKOUT_MINUTES = int(os.getenv("PIN_LOCKOUT_MINUTES", "5"))
 
 
-@router.post("/setup", summary="Nastavení PINu při prvním spuštění")
-async def setup_pin(body: PinSetup, db: Connection = Depends(get_db)):
-    """Spustí se pouze pokud parent_auth tabulka je prázdná."""
-    async with db.execute("SELECT COUNT(*) FROM parent_auth") as cur:
-        count = (await cur.fetchone())[0]
-    if count > 0:
+class PinSetup(BaseModel):
+    pin: str = Field(min_length=4, max_length=12)
+
+
+class PinVerify(BaseModel):
+    pin: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    expires_in_seconds: int
+
+
+@router.post("/setup", summary="Prvotní nastavení PINu (bez auth)")
+async def setup_pin(body: PinSetup, db = Depends(get_db)):
+    async with db.execute("SELECT * FROM parent_auth ORDER BY id LIMIT 1") as cur:
+        row = await cur.fetchone()
+    if row:
         raise HTTPException(status_code=400, detail="PIN již nastaven. Použijte /change-pin.")
     pin_hash = hash_pin(body.pin)
     await db.execute("INSERT INTO parent_auth (pin_hash) VALUES (?)", (pin_hash,))
@@ -27,7 +41,7 @@ async def setup_pin(body: PinSetup, db: Connection = Depends(get_db)):
 
 
 @router.post("/verify", response_model=TokenResponse, summary="Přihlášení rodiče PINem")
-async def verify(body: PinVerify, db: Connection = Depends(get_db)):
+async def verify(body: PinVerify, db = Depends(get_db)):
     async with db.execute("SELECT * FROM parent_auth ORDER BY id LIMIT 1") as cur:
         row = await cur.fetchone()
     if not row:
@@ -68,11 +82,10 @@ async def verify(body: PinVerify, db: Connection = Depends(get_db)):
 async def change_pin(
     body: PinSetup,
     token: str = Depends(require_parent),
-    db: Connection = Depends(get_db),
+    db = Depends(get_db),
 ):
     new_hash = hash_pin(body.pin)
-    await db.execute("UPDATE parent_auth SET pin_hash=?, updated_at=datetime('now') WHERE id=1")
-    await db.execute("UPDATE parent_auth SET pin_hash=? WHERE id=1", (new_hash,))
+    await db.execute("UPDATE parent_auth SET pin_hash=?, updated_at=datetime('now') WHERE id=1", (new_hash,))
     await db.execute("INSERT INTO audit_log (action, detail) VALUES ('pin_changed', 'PIN updated')")
     await db.commit()
     return {"status": "ok", "message": "PIN změněn."}
