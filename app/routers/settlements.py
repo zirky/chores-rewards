@@ -651,17 +651,40 @@ async def _pay_ln_address(
                 f"({min_sendable // 1000}–{max_sendable // 1000} sats)"
             )
 
+        callback_params = {"amount": amount_msat}
+
+        comment_allowed = int(lnurl_data.get("commentAllowed") or 0)
+        if comment_allowed > 0:
+            callback_params["comment"] = memo[:comment_allowed]
+
         callback_response = await client.get(
             callback,
-            params={
-                "amount": amount_msat,
-                "comment": memo[:144],
-            },
+            params=callback_params,
         )
         callback_response.raise_for_status()
 
         invoice_data = callback_response.json()
-        payment_request = invoice_data["pr"]
+
+        logger.warning(
+            "LNURL callback response for %s, amount_msat=%s: %s",
+            ln_address,
+            amount_msat,
+            invoice_data,
+        )
+
+        if invoice_data.get("status") == "ERROR":
+            raise ValueError(
+                "LNURL callback vrátil chybu: "
+                f"{invoice_data.get('reason', 'neznámá chyba')}"
+            )
+
+        payment_request = invoice_data.get("pr")
+
+        if not payment_request:
+            raise ValueError(
+                "LNURL callback nevrátil BOLT11 fakturu "
+                f"(chybí 'pr'): {invoice_data}"
+            )
 
         payment_response = await client.post(
             f"{LNBITS_URL}/api/v1/payments",
