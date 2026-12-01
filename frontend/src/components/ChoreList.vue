@@ -12,7 +12,7 @@
           'btn-exhausted': isExhausted(task) && !submitted.has(task.id)
         }"
         :disabled="isExhausted(task) || submitted.has(task.id) || loading === task.id"
-        :title="isExhausted(task) ? 'Dnes již nelze splnit' : undefined"
+        :title="isExhausted(task) ? exhaustedTitle(task) : undefined"
         @click="submit(task.id)"
       >
         <!-- loading -->
@@ -35,40 +35,49 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { submitCompletion } from '../api.js'
+import { ref, watch, onMounted } from 'vue'
+import { submitCompletion, getTodayCompletions } from '../api.js'
 
 const props = defineProps({
   tasks:   { type: Array,  default: () => [] },
   childId: { type: Number, required: true },
-  // pole záznamů z history (getHistory) — pro výpočet dnešních splnění
+  // historie dítěte (getHistory) – změna spouští obnovení dnešních počtů
   history: { type: Array,  default: () => [] }
 })
 const emit = defineEmits(['submitted'])
 
 const submitted = ref(new Set())
 const loading   = ref(null)
+// řádky ze serveru: [{ task_id, child_id, cnt }] za dnešní den (bez zamítnutých)
+const todayRows = ref([])
 
-// dnešní datum jako YYYY-MM-DD (lokálně)
-const todayStr = new Date().toLocaleDateString('sv-SE') // sv-SE → ISO formát
-
-// počet splnění úkolu dnes (submitted + approved + settled, ne rejected)
-function doneToday(taskId) {
-  const inSession = submitted.value.has(taskId) ? 1 : 0
-  const fromHistory = props.history.filter(c =>
-    c.task_id === taskId &&
-    ['submitted', 'approved', 'settled'].includes(c.status) &&
-    c.submitted_at && c.submitted_at.slice(0, 10) === todayStr
-  ).length
-  return fromHistory + inSession
+async function loadToday() {
+  try {
+    todayRows.value = await getTodayCompletions()
+  } catch {}
 }
 
-// kolik zbývá splnění dnes (null = neomezeno → badge se nezobrazuje)
+onMounted(loadToday)
+watch(() => props.history, loadToday)
+
+// kolikrát byl úkol dnes splněn, podle pravidel limitu:
+//  - běžný úkol (shared = false): limit je společný → počítají se všechny děti
+//  - sdílený úkol (shared = true): každé dítě má vlastní limit → jen moje splnění
+function doneToday(task) {
+  const rows = todayRows.value.filter(r => r.task_id === task.id)
+  if (task.shared) {
+    return rows
+      .filter(r => r.child_id === props.childId)
+      .reduce((sum, r) => sum + r.cnt, 0)
+  }
+  return rows.reduce((sum, r) => sum + r.cnt, 0)
+}
+
+// kolik zbývá splnění dnes (null = neomezeno nebo jen 1 → badge se nezobrazuje)
 function remaining(task) {
   const limit = task.daily_limit ?? 1
   if (limit === 0) return null // neomezeno
-  const done = doneToday(task.id)
-  const rem = limit - done
+  const rem = limit - doneToday(task)
   return rem > 1 ? rem : null // badge jen když je víc než 1 (při 1 ho nepotřebujeme)
 }
 
@@ -76,12 +85,13 @@ function remaining(task) {
 function isExhausted(task) {
   const limit = task.daily_limit ?? 1
   if (limit === 0) return false // neomezeno
-  if (!task.shared) {
-    // nesdílený → každé dítě má vlastní limit
-    return doneToday(task.id) >= limit
-  }
-  // sdílený → backend hlídá celkový limit, my hlídáme jen naši část
-  return doneToday(task.id) >= limit
+  return doneToday(task) >= limit
+}
+
+function exhaustedTitle(task) {
+  return task.shared
+    ? 'Dnes už jsi tento úkol splnil(a)'
+    : 'Tento úkol už dnes někdo splnil'
 }
 
 function playFanfare() {
@@ -120,6 +130,7 @@ async function submit(taskId) {
     await submitCompletion(props.childId, taskId)
     submitted.value = new Set([...submitted.value, taskId])
     playFanfare()
+    await loadToday()
     emit('submitted')
   } catch (e) {
     if (e.status === 401) {
@@ -129,6 +140,7 @@ async function submit(taskId) {
       )
     } else {
       alert('Chyba při odesílání: ' + e.message)
+      await loadToday()
     }
   } finally {
     loading.value = null
