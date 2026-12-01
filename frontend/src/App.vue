@@ -20,14 +20,58 @@
             v-for="child in children"
             :key="child.id"
             class="btn child-btn"
-            :class="{ active: selectedChild?.id === child.id }"
-            @click="selectedChild = child"
+            :class="{ active: selectedChild?.id === child.id || pinChild?.id === child.id }"
+            @click="selectChild(child)"
           >
-            {{ child.name }}
+            {{ child.name }}<span v-if="child.has_pin" class="pin-lock"> 🔒</span>
           </button>
           <span v-if="children.length === 0" class="muted">
             {{ loadingChildren ? 'Načítám…' : 'Žádné děti – přidej v rodičovském pohledu.' }}
           </span>
+        </div>
+      </div>
+
+      <!-- PIN dítěte -->
+      <div v-if="view === 'child' && pinChild" class="card pin-card">
+        <h2 class="pin-title">🔒 Ahoj, {{ pinChild.name }}! Zadej svůj PIN</h2>
+
+        <p v-if="infoMessage" class="pin-info">{{ infoMessage }}</p>
+
+        <input
+          ref="pinInput"
+          class="pin-input"
+          type="password"
+          inputmode="numeric"
+          autocomplete="off"
+          maxlength="6"
+          placeholder="••••"
+          :value="pin"
+          :disabled="pinBusy"
+          @input="onPinInput"
+          @keyup.enter="submitPin"
+        />
+
+        <div class="pin-pad">
+          <button
+            v-for="d in ['1','2','3','4','5','6','7','8','9']"
+            :key="d"
+            type="button"
+            class="pin-key"
+            :disabled="pinBusy"
+            @click="addDigit(d)"
+          >{{ d }}</button>
+          <button type="button" class="pin-key pin-key--ghost" :disabled="pinBusy" @click="clearPin">C</button>
+          <button type="button" class="pin-key" :disabled="pinBusy" @click="addDigit('0')">0</button>
+          <button type="button" class="pin-key pin-key--ghost" :disabled="pinBusy" @click="backspace">⌫</button>
+        </div>
+
+        <p v-if="pinError" class="pin-error">❌ {{ pinError }}</p>
+
+        <div class="pin-actions">
+          <button class="btn btn-ghost" type="button" :disabled="pinBusy" @click="cancelPin">Zrušit</button>
+          <button class="btn btn-primary" type="button" :disabled="pinBusy || pin.length < 4" @click="submitPin">
+            {{ pinBusy ? 'Ověřuji…' : 'Přihlásit' }}
+          </button>
         </div>
       </div>
 
@@ -37,7 +81,10 @@
         :childId="selectedChild.id"
         :childName="selectedChild.name"
       />
-      <div v-else-if="view === 'child' && children.length > 0 && !selectedChild" class="card muted-center">
+      <div
+        v-else-if="view === 'child' && children.length > 0 && !selectedChild && !pinChild"
+        class="card muted-center"
+      >
         👆 Vyber, kdo tu dnes pracuje.
       </div>
 
@@ -47,17 +94,17 @@
         :initialChildId="selectedChild?.id ?? (children[0]?.id ?? null)"
       />
 
-      <ParentView v-if="view === 'parent'" />
+      <ParentView v-if="view === 'parent'" @children-changed="reloadChildren" />
     </main>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import ChildView  from './views/ChildView.vue'
 import ParentView from './views/ParentView.vue'
 import StatsView  from './views/StatsView.vue'
-import { getChildrenPublic } from './api.js'
+import { getChildrenPublic, childLogin, childLogout, hasChildToken } from './api.js'
 import { useTheme } from './composables/useTheme.js'
 
 const { theme, toggle } = useTheme()
@@ -67,17 +114,132 @@ const children        = ref([])
 const selectedChild   = ref(null)
 const loadingChildren = ref(true)
 
+// PIN dítěte
+const pinChild    = ref(null)
+const pin         = ref('')
+const pinError    = ref('')
+const pinBusy     = ref(false)
+const pinInput    = ref(null)
+const infoMessage = ref('')
+
+let lockTimer = null
+
+function clearLockTimer() {
+  if (lockTimer) {
+    clearTimeout(lockTimer)
+    lockTimer = null
+  }
+}
+
+function startLockTimer(seconds) {
+  clearLockTimer()
+  lockTimer = setTimeout(() => {
+    childLogout()
+    selectedChild.value = null
+    infoMessage.value = 'Přihlášení vypršelo. Zadej PIN znovu.'
+    const expired = children.value.find(c => c.has_pin && c.id === lastChildId)
+    if (expired) {
+      openPin(expired)
+    }
+  }, seconds * 1000)
+}
+
+let lastChildId = null
+
+function resetPinForm() {
+  pin.value = ''
+  pinError.value = ''
+  pinBusy.value = false
+}
+
+async function openPin(child) {
+  selectedChild.value = null
+  pinChild.value = child
+  resetPinForm()
+  await nextTick()
+  pinInput.value?.focus()
+}
+
+function selectChild(child) {
+  infoMessage.value = ''
+
+  if (child.has_pin && !hasChildToken(child.id)) {
+    openPin(child)
+    return
+  }
+
+  pinChild.value = null
+  resetPinForm()
+  lastChildId = child.id
+  selectedChild.value = child
+}
+
+function cancelPin() {
+  pinChild.value = null
+  infoMessage.value = ''
+  resetPinForm()
+}
+
+function onPinInput(e) {
+  pin.value = e.target.value.replace(/\D/g, '').slice(0, 6)
+  e.target.value = pin.value
+}
+
+function addDigit(d) {
+  if (pin.value.length < 6) pin.value += d
+}
+
+function backspace() {
+  pin.value = pin.value.slice(0, -1)
+}
+
+function clearPin() {
+  pin.value = ''
+}
+
+async function submitPin() {
+  if (!pinChild.value || pin.value.length < 4 || pinBusy.value) return
+
+  pinBusy.value = true
+  pinError.value = ''
+
+  try {
+    const data = await childLogin(pinChild.value.id, pin.value)
+    const child = pinChild.value
+    lastChildId = child.id
+    pinChild.value = null
+    infoMessage.value = ''
+    resetPinForm()
+    selectedChild.value = child
+    startLockTimer(data.expires_in_seconds)
+  } catch (e) {
+    pinError.value = e.message || 'Nesprávný PIN.'
+    pin.value = ''
+    pinBusy.value = false
+    await nextTick()
+    pinInput.value?.focus()
+  }
+}
+
+async function reloadChildren() {
+  try {
+    children.value = await getChildrenPublic()
+  } catch (e) {}
+}
+
 onMounted(async () => {
   try {
     children.value = await getChildrenPublic()
     if (children.value.length === 1) {
-      selectedChild.value = children.value[0]
+      selectChild(children.value[0])
     }
   } catch (e) {}
   finally {
     loadingChildren.value = false
   }
 })
+
+onUnmounted(clearLockTimer)
 </script>
 
 <style>
@@ -350,6 +512,59 @@ main { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem; }
   color: #fff;
   border-color: var(--accent);
 }
+
+/* ─── PIN dítěte ─────────────────────────────────────────────── */
+.pin-card {
+  max-width: 340px;
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+.pin-title { font-size: 1.1rem; margin-bottom: 1rem; color: var(--text); }
+.pin-info {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-radius: 8px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.88rem;
+  margin-bottom: 0.75rem;
+}
+.pin-input {
+  width: 100%;
+  text-align: center;
+  font-size: 1.8rem;
+  letter-spacing: 0.5rem;
+  padding: 0.5rem;
+  border: 2px solid var(--input-border);
+  border-radius: 12px;
+  background: var(--input-bg);
+  color: var(--text);
+  margin-bottom: 1rem;
+}
+.pin-input:focus { outline: none; border-color: var(--accent); }
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.pin-key {
+  font-size: 1.4rem;
+  font-weight: 700;
+  padding: 0.8rem 0;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
+}
+.pin-key:hover:not(:disabled) { border-color: var(--accent); }
+.pin-key:active:not(:disabled) { background: var(--accent); color: #fff; }
+.pin-key:disabled { opacity: 0.5; cursor: not-allowed; }
+.pin-key--ghost { color: var(--text-muted); }
+.pin-error { color: var(--danger-text); font-size: 0.9rem; margin-bottom: 0.75rem; }
+.pin-actions { display: flex; gap: 0.5rem; justify-content: center; }
 
 /* ─── Buttons ────────────────────────────────────────────────── */
 .btn {
