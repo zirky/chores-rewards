@@ -5,6 +5,8 @@ function token() { return window.__parentToken || '' }
 // ── Dětské přihlášení (token drží jen pro jedno dítě naráz) ──────────────────────
 function childAuth() { return window.__childAuth || null }
 
+export function getTodayCompletions()    { return apiFetch('/completions/today') }
+
 export function hasChildToken(childId) {
   const a = childAuth()
   return !!(a && a.childId === childId && a.token)
