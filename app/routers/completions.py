@@ -1,8 +1,14 @@
 from datetime import date, datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.auth import require_parent
+from app.auth import (
+    require_parent,
+    get_optional_credentials,
+    get_child_id_from_token,
+    is_parent_token,
+)
 from app.coingecko import czk_to_sats, get_btc_czk_rate
 from app.database import get_db
 from app.models import CompletionCreate, CompletionReview, CompletionResponse
@@ -38,14 +44,29 @@ def _completion_day(submitted_at: str) -> date:
 @router.post("", summary="Dítě nahlásí splnění úkolu")
 async def submit_completion(
     body: CompletionCreate,
+    token: Optional[str] = Depends(get_optional_credentials),
     db=Depends(get_db),
 ):
     async with db.execute(
-        "SELECT id FROM children WHERE id = ? AND active = 1",
+        "SELECT id, pin_hash FROM children WHERE id = ? AND active = 1",
         (body.child_id,),
     ) as cur:
-        if not await cur.fetchone():
-            raise HTTPException(404, "Dítě nenalezeno")
+        child = await cur.fetchone()
+
+    if not child:
+        raise HTTPException(404, "Dítě nenalezeno")
+
+    # Dítě s PINem: zápis povolen jen s tokenem tohoto dítěte (nebo rodiče)
+    if child["pin_hash"]:
+        allowed = bool(token) and (
+            get_child_id_from_token(token) == body.child_id
+            or is_parent_token(token)
+        )
+        if not allowed:
+            raise HTTPException(
+                401,
+                "Přihlas se svým PINem.",
+            )
 
     async with db.execute(
         """
