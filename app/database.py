@@ -122,6 +122,10 @@ MIGRATIONS = [
     "ALTER TABLE task_completions ADD COLUMN base_reward_sats INTEGER",
     # v1.4 - prejmenování avg_per_day -> tasks_per_day (presnejsi nazev pole)
     "ALTER TABLE streak_bonuses RENAME COLUMN avg_per_day TO tasks_per_day",
+    # v1.5 - PIN deti (hash + ochrana proti hadani PINu)
+    "ALTER TABLE children ADD COLUMN pin_hash TEXT",
+    "ALTER TABLE children ADD COLUMN pin_failed_attempts INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE children ADD COLUMN pin_locked_until TEXT",
 ]
 
 
