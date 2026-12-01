@@ -31,6 +31,21 @@ class ChildResponse(BaseModel):
     ln_address: Optional[str] = None
 
 
+# --- Child PIN ---
+
+class ChildPinSet(BaseModel):
+    pin: str = Field(pattern=r"^\d{4,6}$", description="PIN dítěte: 4–6 číslic")
+
+class ChildLogin(BaseModel):
+    pin: str = Field(pattern=r"^\d{4,6}$")
+
+class ChildTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in_seconds: int
+    child_id: int
+
+
 # --- Tasks ---
 
 class TaskCreate(BaseModel):
