@@ -327,8 +327,8 @@
             </label>
             <p class="field-hint">
               {{ taskForm.is_shared
-                ? 'Sdílený úkol vidí všechny děti a mohou ho splnění hlásit současně.'
-                : 'Sdílený úkol není povolen. Aktivuj pro přístup všem dětem.' }}
+                ? 'Sdílený úkol může splnit každé dítě zvlášť (každé má vlastní limit).'
+                : 'Běžný úkol má společný limit: když ho splní jedno dítě, druhé už ne.' }}
             </p>
           </div>
 
