@@ -82,7 +82,10 @@ async def submit_completion(
         raise HTTPException(404, "Úkol nenalezen nebo není aktivní")
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    is_shared = bool(task["shared"])
+
+    # Běžný úkol: limit je společný pro všechny děti (splní ho jen jedno dítě).
+    # Sdílený úkol: každé dítě má svůj vlastní limit.
+    global_limit = not bool(task["shared"])
 
     daily_limit = (
         task["daily_limit"]
@@ -91,7 +94,7 @@ async def submit_completion(
     )
 
     if daily_limit > 0:
-        if is_shared:
+        if global_limit:
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -146,7 +149,7 @@ async def submit_completion(
         today = datetime.now(timezone.utc).date()
         monday, sunday = _week_bounds(today)
 
-        if is_shared:
+        if global_limit:
             async with db.execute(
                 """
                 SELECT COUNT(*) AS cnt
@@ -213,6 +216,28 @@ async def submit_completion(
         "id": completion_id,
         "status": "submitted",
     }
+
+
+@router.get(
+    "/today",
+    summary="Dnešní počty splnění podle úkolu a dítěte (pro dětský pohled)",
+)
+async def get_today_counts(db=Depends(get_db)):
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    async with db.execute(
+        """
+        SELECT task_id, child_id, COUNT(*) AS cnt
+        FROM task_completions
+        WHERE date(submitted_at) = ?
+          AND status != 'rejected'
+        GROUP BY task_id, child_id
+        """,
+        (today_str,),
+    ) as cur:
+        rows = await cur.fetchall()
+
+    return [dict(row) for row in rows]
 
 
 @router.get(
