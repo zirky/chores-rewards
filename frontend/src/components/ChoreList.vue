@@ -122,7 +122,14 @@ async function submit(taskId) {
     playFanfare()
     emit('submitted')
   } catch (e) {
-    alert('Chyba při odesílání: ' + e.message)
+    if (e.status === 401) {
+      // PIN dítěte chybí nebo vypršel – App.vue znovu zobrazí zadání PINu
+      window.dispatchEvent(
+        new CustomEvent('child-auth-expired', { detail: { childId: props.childId } })
+      )
+    } else {
+      alert('Chyba při odesílání: ' + e.message)
+    }
   } finally {
     loading.value = null
   }
