@@ -2,19 +2,32 @@ const BASE = '/api'
 
 function token() { return window.__parentToken || '' }
 
+// ── Dětské přihlášení (token drží jen pro jedno dítě naráz) ──────────────────────
+function childAuth() { return window.__childAuth || null }
+
+export function hasChildToken(childId) {
+  const a = childAuth()
+  return !!(a && a.childId === childId && a.token)
+}
+
+export function childLogout() { window.__childAuth = null }
+
 async function apiFetch(path, opts = {}) {
+  const { headers: extraHeaders, ...rest } = opts
   const res = await fetch(BASE + path, {
+    ...rest,
     headers: {
       'Content-Type': 'application/json',
       ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
-      ...(opts.headers || {}),
+      ...(extraHeaders || {}),
     },
-    ...opts,
   })
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
     try { const d = await res.json(); msg = d.detail || JSON.stringify(d) } catch {}
-    throw new Error(msg)
+    const err = new Error(msg)
+    err.status = res.status
+    throw err
   }
   const ct = res.headers.get('content-type') || ''
   if (ct.includes('application/json')) return res.json()
@@ -41,6 +54,18 @@ export function deactivateChild(id)       { return apiFetch(`/children/${id}/dea
 export function activateChild(id)         { return apiFetch(`/children/${id}/activate`, { method: 'PATCH' }) }
 export function deleteChild(id)           { return apiFetch(`/children/${id}`, { method: 'DELETE' }) }
 
+// PIN dítěte
+export async function childLogin(childId, pin) {
+  const data = await apiFetch(`/children/${childId}/login`, {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  })
+  window.__childAuth = { childId: data.child_id, token: data.access_token }
+  return data
+}
+export function setChildPin(id, pin)      { return apiFetch(`/children/${id}/pin`, { method: 'PUT', body: JSON.stringify({ pin }) }) }
+export function clearChildPin(id)         { return apiFetch(`/children/${id}/pin`, { method: 'DELETE' }) }
+
 // ── Tasks ───────────────────────────────────────────────────────────────────────
 export function getTasks()                { return apiFetch('/tasks/') }
 export function getAllTasks()             { return apiFetch('/tasks/all') }
@@ -49,8 +74,21 @@ export function updateTask(id, body)      { return apiFetch(`/tasks/${id}`, { me
 export function deleteTask(id)            { return apiFetch(`/tasks/${id}`, { method: 'DELETE' }) }
 
 // ── Completions ────────────────────────────────────────────────────────────────────
-export function submitCompletion(childId, taskId) {
-  return apiFetch('/completions', { method: 'POST', body: JSON.stringify({ child_id: childId, task_id: taskId }) })
+export async function submitCompletion(childId, taskId) {
+  const auth = childAuth()
+  const headers = (auth && auth.childId === childId && auth.token)
+    ? { Authorization: `Bearer ${auth.token}` }
+    : {}
+  try {
+    return await apiFetch('/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ child_id: childId, task_id: taskId }),
+    })
+  } catch (e) {
+    if (e.status === 401) childLogout()
+    throw e
+  }
 }
 export function getHistory(childId)       { return apiFetch(`/completions/history/${childId}`) }
 export function getPending()              { return apiFetch('/completions/pending') }
