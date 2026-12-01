@@ -49,7 +49,7 @@
         <div v-if="children.length === 0" class="empty">Zatím žádné děti. Přidej první dítě.</div>
         <div v-else class="table-scroll">
           <table class="table">
-            <thead><tr><th>Jméno</th><th>Lightning adresa</th><th>Metoda</th><th>Stav</th><th></th></tr></thead>
+            <thead><tr><th>Jméno</th><th>Lightning adresa</th><th>Metoda</th><th>PIN</th><th>Stav</th><th></th></tr></thead>
             <tbody>
               <tr v-for="child in children" :key="child.id" :class="{ inactive: !child.active }">
                 <td><strong>{{ child.name }}</strong></td>
@@ -62,9 +62,14 @@
                     {{ child.payout_method === 'ln_address' ? '&#x26A1; Přímá platba' : '&#x1F4F1; Voucher QR' }}
                   </span>
                 </td>
+                <td>
+                  <span v-if="child.has_pin" class="badge badge-paid">&#x1F512; Nastaven</span>
+                  <span v-else class="muted">bez PINu</span>
+                </td>
                 <td><span :class="child.active ? 'badge badge-paid' : 'badge badge-failed'">{{ child.active ? 'Aktivní' : 'Neaktivní' }}</span></td>
                 <td class="actions">
                   <button class="btn btn-ghost btn-sm" @click="openChildForm(child)">&#x270F;&#xFE0F; Upravit</button>
+                  <button class="btn btn-ghost btn-sm" @click="openChildPin(child)">&#x1F511; PIN</button>
                   <button class="btn btn-ghost btn-sm" @click="openStreakConfig(child)">&#x1F525; Streak</button>
                   <button v-if="child.active"  class="btn btn-warning btn-sm" @click="deactivate(child)" title="Deaktivovat">&#x23F8;</button>
                   <button v-if="!child.active" class="btn btn-success  btn-sm" @click="activate(child)"   title="Aktivovat">&#x25B6;&#xFE0F;</button>
@@ -112,6 +117,41 @@
             <button class="btn btn-primary" @click="saveChild"
               :disabled="!childForm.name || (childForm.payout_method === 'ln_address' && !isValidLnAddress(childForm.ln_address)) || childForm.saving">
               {{ childForm.saving ? 'Ukládám…' : (childForm.id ? 'Uložit změny' : 'Přidat') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PIN dítěte -->
+      <div v-if="childPinForm.show" class="overlay" @click.self="childPinForm.show = false">
+        <div class="modal">
+          <h3>&#x1F511; PIN – {{ childPinForm.child?.name }}</h3>
+          <p class="field-hint">
+            {{ childPinForm.child?.has_pin
+              ? 'PIN je nastaven. Zadáním nového PINu ho změníš.'
+              : 'Dítě zatím PIN nemá, přihlašuje se jen výběrem jména.' }}
+          </p>
+          <label class="form-label">Nový PIN (4–6 číslic)</label>
+          <input
+            v-model="childPinForm.pin"
+            class="form-input child-pin-input"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength="6"
+            placeholder="••••"
+            :disabled="childPinForm.saving"
+            @input="childPinForm.pin = childPinForm.pin.replace(/\D/g, '').slice(0, 6)"
+            @keyup.enter="saveChildPin"
+          />
+          <p v-if="childPinForm.error" class="error-msg">{{ childPinForm.error }}</p>
+          <div class="modal-actions">
+            <button v-if="childPinForm.child?.has_pin" class="btn btn-danger"
+              @click="removeChildPin" :disabled="childPinForm.saving">Odebrat PIN</button>
+            <button class="btn btn-ghost" @click="childPinForm.show = false" :disabled="childPinForm.saving">Zrušit</button>
+            <button class="btn btn-primary" @click="saveChildPin"
+              :disabled="childPinForm.saving || !/^\d{4,6}$/.test(childPinForm.pin)">
+              {{ childPinForm.saving ? 'Ukládám…' : 'Uložit PIN' }}
             </button>
           </div>
         </div>
@@ -447,10 +487,13 @@ import {
   getPayoutHistory, getPayoutStatus, getVoucherQr,
   getRate, parentLogin, setupPin,
   createChild, updateChild, deactivateChild, activateChild, deleteChild,
+  setChildPin, clearChildPin,
   getAllTasks, createTask, updateTask, deleteTask,
   getStreakConfig, saveStreakConfig,
   getRankLabels, saveRankLabels
 } from '../api.js'
+
+const emit = defineEmits(['children-changed'])
 
 const EMOJI_LIST = [
   '\u{1F525}','\u{1F525}\u{1F525}','\u{1F525}\u{1F525}\u{1F525}','\u26A1','\u2604\uFE0F','\u{1F30B}','\u{1F3C6}','\u{1F48E}','\u{1F94B}','\u{1F3AF}',
@@ -519,6 +562,7 @@ async function doLogin() {
 function logout() {
   stopIdleWatch()
   window.__parentToken = null; mode.value = 'login'
+  childPinForm.show = false; childPinForm.pin = ''
   pending.value = []; children.value = []; payoutHistory.value = []; allTasks.value = []
   Object.keys(balances).forEach(k => delete balances[k])
 }
@@ -538,6 +582,7 @@ const modal         = ref({ show: false, title: '', message: '', action: null, t
 const qrModal       = ref({ show: false, qr: '', lnurl: '' })
 const toast         = ref({ show: false, msg: '', type: 'ok' })
 const childForm     = reactive({ show: false, id: null, name: '', payout_method: 'ln_address', ln_address: '', error: '', saving: false })
+const childPinForm  = reactive({ show: false, child: null, pin: '', error: '', saving: false })
 const deleteModal   = reactive({ show: false, child: null, deleting: false, error: '' })
 const taskForm      = reactive({ show: false, id: null, title: '', reward_czk: 5, daily_limit: 1, weekly_limit: 0, is_shared: false, active: true, error: '', saving: false })
 const streakCfg     = reactive({
@@ -566,6 +611,7 @@ async function loadAll() {
     getAllTasks().catch(() => [])
   ])
   pending.value = p; children.value = ch; allTasks.value = tasks
+  emit('children-changed')
   if (r) rate.value = r
   for (const child of ch.filter(c => c.active)) {
     getBalance(child.id).then(b => { balances[child.id] = b }).catch(() => {})
@@ -626,6 +672,39 @@ async function saveChild() {
   } catch (e) { childForm.error = e.message }
   finally { childForm.saving = false }
 }
+
+// ── PIN dítěte ──────────────────────────────────────────────────────────────
+function openChildPin(child) {
+  childPinForm.child = child
+  childPinForm.pin = ''
+  childPinForm.error = ''
+  childPinForm.saving = false
+  childPinForm.show = true
+}
+async function saveChildPin() {
+  if (!/^\d{4,6}$/.test(childPinForm.pin) || childPinForm.saving) return
+  childPinForm.error = ''; childPinForm.saving = true
+  try {
+    await setChildPin(childPinForm.child.id, childPinForm.pin)
+    showToast(`PIN pro ${childPinForm.child.name} uložen ✓`, 'ok')
+    childPinForm.show = false; childPinForm.pin = ''
+    await loadAll()
+  } catch (e) { childPinForm.error = e.message }
+  finally { childPinForm.saving = false }
+}
+async function removeChildPin() {
+  if (childPinForm.saving) return
+  if (!confirm(`Odebrat PIN dítěti ${childPinForm.child.name}? Pak se bude přihlašovat jen výběrem jména.`)) return
+  childPinForm.error = ''; childPinForm.saving = true
+  try {
+    await clearChildPin(childPinForm.child.id)
+    showToast(`PIN pro ${childPinForm.child.name} odebrán`, 'warn')
+    childPinForm.show = false; childPinForm.pin = ''
+    await loadAll()
+  } catch (e) { childPinForm.error = e.message }
+  finally { childPinForm.saving = false }
+}
+
 async function deactivate(child) {
   if (!confirm(`Opravdu deaktivovat ${child.name}?`)) return
   try { await deactivateChild(child.id); showToast(`${child.name} deaktivován`, 'warn'); await loadAll() }
@@ -752,6 +831,7 @@ function showToast(msg, type = 'ok') {
   color: var(--text);
 }
 .pin-input:focus { outline: none; border-color: var(--accent); }
+.child-pin-input { text-align: center; letter-spacing: 0.4em; font-size: 1.3rem; }
 .error-msg { color: var(--accent); margin-top: 0.5rem; font-size: 0.9rem; }
 .warning-text { color: var(--warn-text); font-weight: 600; }
 
